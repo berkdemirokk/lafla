@@ -1,6 +1,7 @@
 // Speaker button — taps to hear English pronunciation.
 
-import { Pressable, Text, StyleSheet, type ViewStyle, type StyleProp } from "react-native";
+import { Pressable, StyleSheet, type ViewStyle, type StyleProp } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { speak } from "../lib/tts";
 import type { AccentId } from "../lib/accent";
 import { tokens } from "../theme";
@@ -31,13 +32,13 @@ export function SpeakerButton({ text, lang = "en-US", size = "md", style, accent
         style,
       ]}
     >
-      <Text
-        style={[styles.icon, { fontSize: dim * 0.5 }]}
+      <Ionicons
+        name="volume-high"
+        size={dim * 0.5}
+        color={tokens.brand.tertiary}
         accessibilityElementsHidden
         importantForAccessibility="no"
-      >
-        🔊
-      </Text>
+      />
     </Pressable>
   );
 }
@@ -53,8 +54,5 @@ const styles = StyleSheet.create({
   btnPressed: {
     opacity: 0.7,
     transform: [{ scale: 0.95 }],
-  },
-  icon: {
-    color: tokens.brand.tertiary,
   },
 });

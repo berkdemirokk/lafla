@@ -86,15 +86,6 @@ import { getActiveDaysLast7 } from "../lib/metrics";
 
 const K_DISPLAY_NAME = "lafla.displayName";
 
-const CORE_TRUST_PROMISES: ReadonlyArray<{
-  labelKey: string;
-  detailKey: string;
-}> = [
-  { labelKey: "today.trust.one", detailKey: "today.trust.one_detail" },
-  { labelKey: "today.trust.level", detailKey: "today.trust.level_detail" },
-  { labelKey: "today.trust.calm", detailKey: "today.trust.calm_detail" },
-];
-
 function compactSceneTitle(scene: Scene | null, fallback: string): string {
   return scene?.title.replace(/\n/g, " ") ?? fallback;
 }
@@ -629,16 +620,6 @@ export default function Today() {
                   {t("today.hero_subtitle")}
                 </Text>
 
-                <View style={styles.coreTrustRail}>
-                  {CORE_TRUST_PROMISES.map((promise) => (
-                    <View key={promise.labelKey} style={styles.coreTrustPill}>
-                      <Text style={styles.coreTrustLabel}>{t(promise.labelKey)}</Text>
-                      <Text style={styles.coreTrustDetail}>
-                        {t(promise.detailKey)}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
 
                 <Pressable
                   onPress={() => {
@@ -691,7 +672,7 @@ export default function Today() {
                     accessibilityLabel={t("today.open_emergency")}
                   >
                     <Text style={styles.coreQuickTitle}>{t("today.emergency_title")}</Text>
-                    <Text style={styles.coreQuickSub} numberOfLines={1}>
+                    <Text style={styles.coreQuickSub} numberOfLines={2}>
                       {t("today.emergency_subtitle")}
                     </Text>
                   </Pressable>
@@ -705,7 +686,7 @@ export default function Today() {
                     accessibilityLabel={t("today.open_mistake_coach")}
                   >
                     <Text style={styles.coreQuickTitle}>{t("today.mistake_dna")}</Text>
-                    <Text style={styles.coreQuickSub} numberOfLines={1}>
+                    <Text style={styles.coreQuickSub} numberOfLines={2}>
                       {state.mistakeFocus
                         ? t("today.mistake_today", { mistake: state.mistakeFocus.label })
                         : t("today.mistake_locked")}
@@ -1284,31 +1265,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     letterSpacing: -0.1,
   },
-  coreTrustRail: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  coreTrustPill: {
-    flex: 1,
-    paddingVertical: 9,
-    paddingHorizontal: 9,
-    borderRadius: 14,
-    backgroundColor: tokens.bg.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: tokens.border.outlineVariant,
-    gap: 2,
-  },
-  coreTrustLabel: {
-    fontSize: 11,
-    fontWeight: tokens.weight.extrabold,
-    color: tokens.text.primary,
-    letterSpacing: -0.1,
-  },
-  coreTrustDetail: {
-    fontSize: 10,
-    color: tokens.text.tertiary,
-    lineHeight: 13,
-  },
   coreQuestion: {
     marginTop: 2,
     fontSize: 13,
@@ -1406,9 +1362,9 @@ const styles = StyleSheet.create({
     letterSpacing: -0.1,
   },
   coreQuickSub: {
-    fontSize: 11,
+    fontSize: 12,
     color: tokens.text.tertiary,
-    lineHeight: 14,
+    lineHeight: 16,
   },
 
   planDone: {

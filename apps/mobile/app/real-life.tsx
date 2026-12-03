@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { BackLabel } from "../components/BackLabel";
 import { ThemedStatusBar } from "../components/ThemedStatusBar";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -215,7 +216,7 @@ export default function RealLifeScreen() {
             accessibilityRole="button"
             accessibilityLabel={t("real_life.back_to_builder")}
           >
-            <Text style={styles.headerBtnText}>← {t("real_life.new")}</Text>
+            <BackLabel style={styles.headerBtnText}>{t("real_life.new")}</BackLabel>
           </Pressable>
           <Text style={styles.headerTitle} numberOfLines={1}>
             {locale === "tr" ? scenario.titleTr : t("real_life.custom_scenario_title")}
@@ -274,7 +275,7 @@ export default function RealLifeScreen() {
           accessibilityRole="button"
           accessibilityLabel={t("common.back")}
         >
-          <Text style={styles.headerBtnText}>← {t("common.back")}</Text>
+          <BackLabel style={styles.headerBtnText}>{t("common.back")}</BackLabel>
         </Pressable>
         <Text style={styles.headerTitle}>{t("real_life.title")}</Text>
         <View style={styles.headerBtn} />

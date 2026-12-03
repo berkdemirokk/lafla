@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { BackLabel } from "../components/BackLabel";
 import { ThemedStatusBar } from "../components/ThemedStatusBar";
 import { isSupabaseConfigured, supabase } from "../lib/supabase";
 import { tokens } from "../theme";
@@ -136,7 +137,7 @@ export default function LeaderboardScreen() {
           accessibilityRole="button"
           accessibilityLabel={t("common.back")}
         >
-          <Text style={styles.backText}>← {t("common.back")}</Text>
+          <BackLabel style={styles.backText}>{t("common.back")}</BackLabel>
         </Pressable>
         <Text style={styles.title}>{t("leaderboard.title")}</Text>
         <View style={styles.headerRight} />

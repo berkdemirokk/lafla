@@ -28,6 +28,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { BackLabel } from "../components/BackLabel";
 import { ThemedStatusBar } from "../components/ThemedStatusBar";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -769,7 +770,7 @@ export default function PlacementScreen() {
             accessibilityRole="button"
             accessibilityLabel={t("placement.exit_title")}
           >
-            <Text style={styles.headerCancelText}>← {t("placement.exit")}</Text>
+            <BackLabel style={styles.headerCancelText}>{t("placement.exit")}</BackLabel>
           </Pressable>
           <Text style={styles.headerTitle}>{t("placement.title")}</Text>
           <View style={styles.headerCancel} />

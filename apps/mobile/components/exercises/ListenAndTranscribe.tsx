@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { View, Text, TextInput, Pressable, StyleSheet } from "react-native";
 import { Button } from "../Button";
 import { tokens } from "../../theme";
+import { Ionicons } from "@expo/vector-icons";
 import { hapticForScore, hapticSelection } from "../../lib/feedback";
 import { matchPhrase, type ExerciseResult } from "../../lib/engine";
 import { speak } from "../../lib/tts";
@@ -165,7 +166,7 @@ export function ListenAndTranscribe({
             pressed && playable && styles.speakerBtnPressed,
           ]}
         >
-          <Text style={styles.speakerIcon}>🔊</Text>
+          <Ionicons name="volume-high" size={48} color={tokens.brand.tertiary} />
         </Pressable>
         <Text
           style={[styles.replayLabel, !playable && styles.replayLabelDim]}
@@ -286,10 +287,6 @@ const styles = StyleSheet.create({
   },
   speakerBtnDim: {
     opacity: 0.35,
-  },
-  speakerIcon: {
-    fontSize: 52,
-    color: tokens.brand.tertiary,
   },
   replayLabel: {
     fontSize: 14,

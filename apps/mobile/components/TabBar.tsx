@@ -11,10 +11,11 @@
 
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { useTranslation } from "../lib/i18n";
 import { tokens } from "../theme";
 
-const BOTTOM_NAV_HEIGHT = 60;
+const BOTTOM_NAV_HEIGHT = 64;
 
 type TabKey = "today" | "real-life" | "home" | "profile";
 
@@ -22,13 +23,14 @@ interface Tab {
   key: TabKey;
   labelKey: string;
   route: string;
+  icon: "today" | "flash" | "albums" | "person-circle";
 }
 
 const TABS: ReadonlyArray<Tab> = [
-  { key: "today", labelKey: "tabs.today", route: "/today" },
-  { key: "real-life", labelKey: "tabs.real_life", route: "/real-life" },
-  { key: "home", labelKey: "tabs.home", route: "/home" },
-  { key: "profile", labelKey: "tabs.profile", route: "/profile" },
+  { key: "today", labelKey: "tabs.today", route: "/today", icon: "today" },
+  { key: "real-life", labelKey: "tabs.real_life", route: "/real-life", icon: "flash" },
+  { key: "home", labelKey: "tabs.home", route: "/home", icon: "albums" },
+  { key: "profile", labelKey: "tabs.profile", route: "/profile", icon: "person-circle" },
 ];
 
 export function TabBar({ active }: { active: TabKey }) {
@@ -59,6 +61,13 @@ export function TabBar({ active }: { active: TabKey }) {
             }
             accessibilityState={{ selected: isActive }}
           >
+            <Ionicons
+              name={isActive ? tab.icon : (`${tab.icon}-outline` as const)}
+              size={24}
+              color={isActive ? tokens.brand.primary : tokens.text.tertiary}
+              accessibilityElementsHidden
+              importantForAccessibility="no"
+            />
             <Text style={[styles.label, isActive && styles.labelActive]}>
               {label}
             </Text>
@@ -85,14 +94,15 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 10,
+    paddingVertical: 6,
   },
   tabPressed: { opacity: 0.7 },
   label: {
-    fontSize: 13,
-    fontWeight: tokens.weight.bold,
+    fontSize: 11,
+    fontWeight: tokens.weight.semibold,
     color: tokens.text.tertiary,
-    letterSpacing: 0.3,
+    letterSpacing: 0,
+    marginTop: 2,
   },
   labelActive: { color: tokens.brand.primary },
 });
