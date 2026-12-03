@@ -160,7 +160,10 @@ export function startsWithFunctionWord(word: string): boolean {
   return LEADING_FUNCTION_WORDS.has(first.toLowerCase());
 }
 
-const COLLOQUIAL = new Set("gonna gotta wanna kinda sorta lemme gimme dunno ya y'all ain't".split(" "));
+// Chat contractions plus Slack/texting shorthand ("ack", "lgtm") that read as noise in a vocabulary drill.
+const COLLOQUIAL = new Set(
+  "gonna gotta wanna kinda sorta lemme gimme dunno ya y'all ain't ack lgtm wfh ooo eod fyi tbh imo btw nvm brb afk ptal".split(" "),
+);
 
 /** True when any token is a chat contraction ("gotta run", "gonna mingle"). */
 export function hasColloquialToken(word: string): boolean {
