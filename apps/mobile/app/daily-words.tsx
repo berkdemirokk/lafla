@@ -9,7 +9,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
+import { Ionicons } from "@expo/vector-icons";
 
+import { BackLabel } from "../components/BackLabel";
 import { ThemedStatusBar } from "../components/ThemedStatusBar";
 import { Button } from "../components/Button";
 import { AsyncScreenState, type AsyncScreenStatus } from "../components/AsyncScreenState";
@@ -163,7 +165,7 @@ export default function DailyWordsScreen() {
         accessibilityRole="button"
         accessibilityLabel={t("common.back")}
       >
-        <Text style={styles.backText}>← {t("common.back")}</Text>
+        <BackLabel style={styles.backText}>{t("common.back")}</BackLabel>
       </Pressable>
       <Text style={styles.headerTitle}>
         {phase === "check" ? t("dailyWords.check_title") : t("dailyWords.title")}
@@ -246,7 +248,16 @@ export default function DailyWordsScreen() {
               accessibilityRole="button"
               accessibilityLabel={t("dailyWords.listen", { word: current.word })}
             >
-              <Text style={styles.cardWord}>{current.word} 🔊</Text>
+              <View style={styles.wordRowInline}>
+                <Text style={styles.cardWord}>{current.word}</Text>
+                <Ionicons
+                  name="volume-high"
+                  size={26}
+                  color={tokens.brand.primary}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no"
+                />
+              </View>
             </Pressable>
             <Text style={styles.cardTr}>{current.translation}</Text>
             {current.example ? (
@@ -286,6 +297,7 @@ export default function DailyWordsScreen() {
       <ThemedStatusBar />
       {header}
       <View style={styles.body}>
+        <View style={styles.checkTop}>
         <View style={styles.questionCard}>
           <Text style={styles.questionHint}>{t("dailyWords.question_hint")}</Text>
           <Text style={styles.questionTr}>{question.word.translation}</Text>
@@ -294,6 +306,8 @@ export default function DailyWordsScreen() {
           {question.options.map((option, optionIdx) => {
             const isAnswer = option === question.word.word;
             const isPicked = option === picked;
+            const showCorrect = Boolean(picked) && isAnswer;
+            const showWrong = Boolean(picked) && isPicked && !isAnswer;
             return (
               <Pressable
                 key={option}
@@ -302,18 +316,37 @@ export default function DailyWordsScreen() {
                 disabled={Boolean(picked)}
                 style={({ pressed }) => [
                   styles.option,
-                  picked && isAnswer && styles.optionCorrect,
-                  picked && isPicked && !isAnswer && styles.optionWrong,
+                  showCorrect && styles.optionCorrect,
+                  showWrong && styles.optionWrong,
+                  picked && !showCorrect && !showWrong && styles.optionDim,
                   pressed && !picked && styles.pressed,
                 ]}
                 accessibilityRole="button"
                 accessibilityLabel={option}
                 accessibilityState={{ disabled: Boolean(picked), selected: isPicked }}
               >
-                <Text style={styles.optionText}>{option}</Text>
+                <Text
+                  style={[
+                    styles.optionText,
+                    showCorrect && styles.optionTextCorrect,
+                    showWrong && styles.optionTextWrong,
+                  ]}
+                >
+                  {option}
+                </Text>
+                {showCorrect || showWrong ? (
+                  <Ionicons
+                    name={showCorrect ? "checkmark-circle" : "close-circle"}
+                    size={24}
+                    color={showCorrect ? tokens.semantic.success : tokens.semantic.error}
+                    accessibilityElementsHidden
+                    importantForAccessibility="no"
+                  />
+                ) : null}
               </Pressable>
             );
           })}
+        </View>
         </View>
         <Button
           label={isLast ? t("dailyWords.finish") : t("common.continue")}
@@ -390,6 +423,7 @@ const styles = StyleSheet.create({
     color: tokens.brand.tertiary,
     letterSpacing: 1,
   },
+  wordRowInline: { flexDirection: "row", alignItems: "center", gap: 10 },
   cardWord: {
     fontSize: 34,
     fontWeight: tokens.weight.black,
@@ -444,10 +478,13 @@ const styles = StyleSheet.create({
     textAlign: "center",
     fontFamily: tokens.font.display,
   },
+  checkTop: { gap: 24 },
   options: { gap: 10 },
   option: {
     minHeight: 54,
-    justifyContent: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     paddingHorizontal: 18,
     borderRadius: tokens.radius.base,
     borderWidth: 1.5,
@@ -462,7 +499,11 @@ const styles = StyleSheet.create({
     borderColor: tokens.semantic.error,
     backgroundColor: tokens.semantic.errorContainer,
   },
+  optionDim: { opacity: 0.6 },
+  optionTextCorrect: { color: tokens.semantic.onSuccessContainer },
+  optionTextWrong: { color: tokens.semantic.onErrorContainer },
   optionText: {
+    flexShrink: 1,
     fontSize: 17,
     fontWeight: tokens.weight.semibold,
     color: tokens.text.primary,

@@ -21,6 +21,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { Button } from "../Button";
 import { tokens } from "../../theme";
+import { Ionicons } from "@expo/vector-icons";
 import { speak, stop as stopTts } from "../../lib/tts";
 import {
   evaluateRoleplayTurn,
@@ -1112,9 +1113,11 @@ export function RoleplayChat({
           accessibilityState={{ selected: !muted }}
           hitSlop={8}
         >
-          <Text style={[styles.muteIcon, muted && styles.muteIconOff]}>
-            {muted ? "🔇" : "🔊"}
-          </Text>
+          <Ionicons
+            name={muted ? "volume-mute" : "volume-high"}
+            size={22}
+            color={muted ? tokens.text.tertiary : tokens.text.primary}
+          />
         </Pressable>
       </View>
 
@@ -1678,15 +1681,6 @@ const styles = StyleSheet.create({
     // needing to read the icon.
     backgroundColor: tokens.bg.surfaceContainerHigh,
     borderColor: tokens.border.outlineVariant,
-  },
-  muteIcon: {
-    fontSize: 16,
-    lineHeight: 18,
-  },
-  muteIconOff: {
-    // Slight desaturation for the muted glyph — emojis ignore color but
-    // opacity reads as "off" to most users.
-    opacity: 0.6,
   },
   chatScroll: { flex: 1 },
   chatContent: {

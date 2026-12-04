@@ -41,6 +41,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
+import { BackLabel } from "../../components/BackLabel";
 import { ThemedStatusBar } from "../../components/ThemedStatusBar";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { pushRoute, replaceRoute } from "../../lib/routes";
@@ -933,7 +934,7 @@ export default function ScenarioScreen() {
             accessibilityRole="button"
             accessibilityLabel={t("scenario.exit_label")}
           >
-            <Text style={styles.exitText}>← {t("common.back")}</Text>
+            <BackLabel style={styles.exitText}>{t("common.back")}</BackLabel>
           </Pressable>
           {/* 2026-05-24 — 7-fazlı yeni akışı 4 dot'a kondense ettik
               (kullanıcıya 7 dot karıştırır):

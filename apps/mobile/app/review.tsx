@@ -25,12 +25,14 @@ import Animated, {
   withSequence,
   withTiming,
 } from "react-native-reanimated";
+import { BackLabel } from "../components/BackLabel";
 import { ThemedStatusBar } from "../components/ThemedStatusBar";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 
 import { tokens } from "../theme";
+import { Ionicons } from "@expo/vector-icons";
 import { Button } from "../components/Button";
 import {
   getDueVocab,
@@ -222,7 +224,7 @@ export default function ReviewScreen() {
           accessibilityRole="button"
           accessibilityLabel={t("common.back")}
         >
-          <Text style={styles.backText}>← {t("common.back")}</Text>
+          <BackLabel style={styles.backText}>{t("common.back")}</BackLabel>
         </Pressable>
         <Text style={styles.progress}>
           {idx + 1} / {items.length}
@@ -245,7 +247,10 @@ export default function ReviewScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={t("review.listen_label", { word: current.word })}
               >
-                <Text style={styles.backWord}>{current.word} 🔊</Text>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}>
+                  <Text style={styles.backWord}>{current.word}</Text>
+                  <Ionicons name="volume-high" size={24} color={tokens.brand.primary} accessibilityElementsHidden importantForAccessibility="no" />
+                </View>
               </Pressable>
             </>
           )}

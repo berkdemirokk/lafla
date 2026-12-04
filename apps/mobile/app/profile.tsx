@@ -24,6 +24,7 @@ import {
   RefreshControl,
   Share,
 } from "react-native";
+import { BackLabel } from "../components/BackLabel";
 import { ThemedStatusBar } from "../components/ThemedStatusBar";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -313,7 +314,7 @@ export default function ProfileScreen() {
           accessibilityRole="button"
           accessibilityLabel={t("common.back")}
         >
-          <Text style={styles.backText}>← {t("common.back")}</Text>
+          <BackLabel style={styles.backText}>{t("common.back")}</BackLabel>
         </Pressable>
         <Text style={styles.title}>{t("profile.title")}</Text>
         <View style={styles.spacer} />

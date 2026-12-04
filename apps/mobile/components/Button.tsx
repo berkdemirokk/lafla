@@ -38,11 +38,12 @@ export function Button({
   const [pressed, setPressed] = useState(false);
   const isPrimary = variant === "primary";
   const isGhost = variant === "ghost";
+  const isDisabled = Boolean(disabled) && !loading;
 
   return (
     <View style={[stacked && styles.stackedWrap]}>
       {/* Stacked shadow layer */}
-      {stacked && (
+      {stacked && !isDisabled && (
         <View
           style={[
             styles.stackedShadow,
@@ -59,7 +60,7 @@ export function Button({
           isGhost && styles.btnGhost,
           pressed && stacked && styles.btnPressedStacked,
           pressed && !stacked && styles.btnPressedFlat,
-          disabled && styles.btnDisabled,
+          isDisabled && styles.btnDisabled,
         ]}
         onPress={onPress}
         onPressIn={() => setPressed(true)}
@@ -87,6 +88,7 @@ export function Button({
               isPrimary && styles.labelPrimary,
               variant === "secondary" && styles.labelSecondary,
               isGhost && styles.labelGhost,
+              isDisabled && styles.labelDisabled,
             ]}
           >
             {label}
@@ -139,7 +141,10 @@ const styles = StyleSheet.create({
     transform: [{ translateY: 6 }],
   },
   btnDisabled: {
-    opacity: 0.4,
+    backgroundColor: tokens.bg.surfaceContainerHigh,
+  },
+  labelDisabled: {
+    color: tokens.text.tertiary,
   },
   label: {
     fontSize: 16,

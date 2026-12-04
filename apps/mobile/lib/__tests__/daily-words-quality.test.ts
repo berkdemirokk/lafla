@@ -98,12 +98,12 @@ describe("startsWithFunctionWord", () => {
 
 describe("hasColloquialToken", () => {
   it("flags chat contractions", () => {
-    for (const w of ["gotta run", "gonna mingle", "wanna go", "y'all ready", "ain't bad", "Dunno"]) {
+    for (const w of ["gotta run", "gonna mingle", "wanna go", "y'all ready", "ain't bad", "Dunno", "ack", "LGTM"]) {
       expect(hasColloquialToken(w)).toBe(true);
     }
   });
   it("keeps normal words", () => {
-    for (const w of ["going to", "yacht", "kind of", "run"]) {
+    for (const w of ["going to", "yacht", "kind of", "run", "back", "acknowledge"]) {
       expect(hasColloquialToken(w)).toBe(false);
     }
   });

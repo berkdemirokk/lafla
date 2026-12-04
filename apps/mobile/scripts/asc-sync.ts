@@ -138,6 +138,7 @@ export const METADATA = {
     whatsNew: [
       "Daha temiz Türkçe: derslerdeki binlerce açıklama ve çeviride Türkçe karakterler düzeltildi.",
       "• Günün 10 kelimesi daha net: yarım ifadeler ve tekrar eden çeviriler ayıklandı.",
+      "• Yenilenen görünüm: simgeli alt menü, net doğru/yanlış geri bildirimi, daha okunaklı ana ekran.",
       "• Hata düzeltmeleri ve performans iyileştirmeleri.",
     ].join("\n"),
   },
@@ -205,6 +206,7 @@ export const METADATA = {
     whatsNew: [
       "Cleaner Turkish: Turkish characters fixed in thousands of lesson hints and translations.",
       "• Clearer Today's 10 Words: fragments and self-revealing translations removed.",
+      "• Fresh look: tab bar with icons, clear right/wrong feedback, a more readable Today screen.",
       "• Bug fixes and performance improvements.",
     ].join("\n"),
   },
