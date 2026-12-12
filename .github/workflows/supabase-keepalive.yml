@@ -27,18 +27,42 @@ jobs:
             echo "::error::Supabase URL or anon key secret is missing"
             exit 1
           fi
-          code=$(curl -sS -o /tmp/body -w "%{http_code}" --max-time 30 \
-            -X POST "${SUPABASE_URL%/}/rest/v1/rpc/get_leaderboard" \
-            -H "apikey: $SUPABASE_ANON_KEY" \
-            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
-            -H "Content-Type: application/json" \
-            -d '{"row_limit": 1}')
-          echo "HTTP $code"
-          # get_leaderboard is granted to signed-in users only, so the anon key
-          # gets Postgres error 42501. That error comes from the database
-          # itself, which is the activity we need, so it counts as awake.
-          if [ "$code" != "200" ] && ! grep -q '"42501"' /tmp/body; then
-            echo "::error::Supabase did not answer the keep-alive query (HTTP $code). The project may be paused."
-            head -c 300 /tmp/body
-            exit 1
-          fi
+          body="$(mktemp)"
+          trap 'rm -f "$body"' EXIT
+          for attempt in 1 2 3; do
+            : > "$body"
+            curl_failed=false
+            code=$(curl -sS -o "$body" -w "%{http_code}" --max-time 20 \
+              -X POST "${SUPABASE_URL%/}/rest/v1/rpc/get_leaderboard" \
+              -H "apikey: $SUPABASE_ANON_KEY" \
+              -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+              -H "Content-Type: application/json" \
+              -d '{"row_limit": 1}') || curl_failed=true
+            echo "Attempt $attempt/3: HTTP ${code:-000}"
+
+            # An anonymous request cannot read the leaderboard. A structured
+            # Postgres 42501 response proves that the database evaluated it.
+            if [ "$curl_failed" = false ]; then
+              if [ "$code" = "200" ]; then
+                exit 0
+              fi
+              if { [ "$code" = "401" ] || [ "$code" = "403" ]; } \
+                && jq -e '.code == "42501"' "$body" >/dev/null 2>&1; then
+                exit 0
+              fi
+              case "$code" in
+                429|5??) ;;
+                *)
+                  echo "::error::Supabase did not confirm database activity (HTTP $code). Check the gateway response and workflow configuration."
+                  exit 1
+                  ;;
+              esac
+            fi
+
+            if [ "$attempt" -lt 3 ]; then
+              sleep "$((attempt * 5))"
+            fi
+          done
+
+          echo "::error::Supabase keep-alive failed after 3 attempts (last HTTP ${code:-000}). Check gateway logs and project status; this result does not establish that the project is paused."
+          exit 1
