@@ -16,15 +16,10 @@ import {
   ScrollView,
   Alert,
   Keyboard,
+  KeyboardAvoidingView,
+  Platform,
   TextInput,
 } from "react-native";
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withSequence,
-  withTiming,
-} from "react-native-reanimated";
 import { BackLabel } from "../components/BackLabel";
 import { ThemedStatusBar } from "../components/ThemedStatusBar";
 import { useRouter } from "expo-router";
@@ -68,9 +63,6 @@ export default function ReviewScreen() {
     forgot: 0,
   });
 
-  // Card flip animation — reveal sırasında card sallanır
-  const flip = useSharedValue(0);
-
   const load = useCallback(async () => {
     setStatus("loading");
     try {
@@ -89,18 +81,20 @@ export default function ReviewScreen() {
 
   const current = items[idx] ?? null;
 
+  const hasAnswer = Boolean(answer.trim());
+
+  useEffect(() => {
+    if (!revealed || !current || finished) return;
+    const timer = setTimeout(() => speak(current.word).catch(() => {}), 250);
+    return () => clearTimeout(timer);
+  }, [current, finished, revealed]);
+
   const handleReveal = () => {
-    if (revealed || !current || !answer.trim()) return;
+    if (revealed || !current) return;
     setRecallCorrect(evaluateVocabRecall(current.word, answer));
     setRevealed(true);
     Keyboard.dismiss();
     void Haptics.selectionAsync().catch(() => {});
-    flip.value = withSequence(
-      withTiming(1, { duration: 220, easing: Easing.out(Easing.cubic) }),
-      withTiming(0, { duration: 0 }),
-    );
-    // İngilizce kelimeyi auto-speak
-    setTimeout(() => speak(current.word).catch(() => {}), 250);
   };
 
   const handleRecall = async (r: "ok" | "forgot") => {
@@ -137,14 +131,6 @@ export default function ReviewScreen() {
     setSavingRecall(false);
   };
 
-  const cardFlipStyle = useAnimatedStyle(() => ({
-    transform: [
-      {
-        rotateY: `${flip.value * 6}deg`,
-      },
-    ],
-  }));
-
   // ─── empty queue ─────────────────────────────────────────────────
   if (status !== "ready") {
     return (
@@ -159,7 +145,7 @@ export default function ReviewScreen() {
     return (
       <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <ThemedStatusBar />
-        <View style={styles.empty}>
+        <ScrollView contentContainerStyle={styles.empty}>
           <Text style={styles.emptyEmoji}>📚</Text>
           <Text style={styles.emptyTitle}>{t("review.empty_title")}</Text>
           <Text style={styles.emptySub}>{t("review.empty_body")}</Text>
@@ -168,7 +154,7 @@ export default function ReviewScreen() {
             onPress={() => router.replace("/today" as never)}
             stacked
           />
-        </View>
+        </ScrollView>
       </SafeAreaView>
     );
   }
@@ -219,7 +205,7 @@ export default function ReviewScreen() {
       <View style={styles.header}>
         <Pressable
           onPress={() => router.back()}
-          style={styles.backBtn}
+          style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
           hitSlop={12}
           accessibilityRole="button"
           accessibilityLabel={t("common.back")}
@@ -229,79 +215,92 @@ export default function ReviewScreen() {
         <Text style={styles.progress}>
           {idx + 1} / {items.length}
         </Text>
-        <View style={styles.backBtn} />
       </View>
 
-      <View style={styles.body}>
-        {/* Kelime kartı */}
-        <Animated.View style={[styles.card, cardFlipStyle]}>
-          <Text style={styles.sourceContext}>
-            📍 {current.source_lesson_title}
-          </Text>
-          <Text style={styles.frontWord}>{current.translation}</Text>
-          {revealed && (
-            <>
-              <View style={styles.divider} />
-              <Pressable
-                onPress={() => speak(current.word).catch(() => {})}
-                accessibilityRole="button"
-                accessibilityLabel={t("review.listen_label", { word: current.word })}
-              >
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}>
-                  <Text style={styles.backWord}>{current.word}</Text>
-                  <Ionicons name="volume-high" size={24} color={tokens.brand.primary} accessibilityElementsHidden importantForAccessibility="no" />
-                </View>
-              </Pressable>
-            </>
-          )}
-        </Animated.View>
-
-        {/* Active production first; reveal and schedule only after grading. */}
-        {!revealed ? (
-          <View style={styles.revealBtnWrap}>
-            <TextInput
-              value={answer}
-              onChangeText={setAnswer}
-              onSubmitEditing={handleReveal}
-              placeholder={t("review.answer_placeholder")}
-              placeholderTextColor={tokens.text.tertiary}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="done"
-              accessibilityLabel={t("review.answer_label")}
-              style={styles.answerInput}
-            />
-            <Button
-              label={t("review.check")}
-              onPress={handleReveal}
-              disabled={!answer.trim()}
-              stacked
-            />
-          </View>
-        ) : (
-          <View style={styles.recallResult}>
-            <Text
-              accessibilityLiveRegion="polite"
-              style={[
-                styles.recallResultText,
-                {
-                  color: recallCorrect
-                    ? tokens.semantic.success
-                    : tokens.semantic.error,
-                },
-              ]}
-            >
-              {recallCorrect ? t("review.correct") : t("review.incorrect")}
+      <View style={styles.track} accessible={false}>
+        <View style={[styles.fill, { width: `${((idx + 1) / items.length) * 100}%` }]} />
+      </View>
+      <KeyboardAvoidingView style={styles.viewport} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <ScrollView
+          contentContainerStyle={styles.body}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+        >
+          {/* Kelime kartı */}
+          <View style={styles.card}>
+            <Text style={styles.sourceContext}>
+              {current.source_lesson_title}
             </Text>
-            <Button
-              label={t("common.continue")}
-              onPress={() => handleRecall(recallCorrect ? "ok" : "forgot")}
-              disabled={savingRecall}
-              stacked
-            />
+            <Text style={styles.frontWord}>{current.translation}</Text>
+            {revealed && (
+              <>
+                <View style={styles.divider} />
+                <Pressable
+                  style={({ pressed }) => [styles.listen, pressed && styles.pressed]}
+                  onPress={() => speak(current.word).catch(() => {})}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("review.listen_label", { word: current.word })}
+                >
+                    <Text style={styles.backWord}>{current.word}</Text>
+                    <Ionicons name="volume-high" size={24} color={tokens.brand.primary} accessibilityElementsHidden importantForAccessibility="no" />
+                </Pressable>
+                {!recallCorrect && hasAnswer && (
+                  <Text selectable style={styles.attempt}>
+                    {t("scenario.verdict.your_answer")} · {answer.trim()}
+                  </Text>
+                )}
+              </>
+            )}
           </View>
-        )}
-      </View>
+
+          {/* Active production first; reveal and schedule only after grading. */}
+          {!revealed ? (
+            <View style={styles.revealBtnWrap}>
+              <TextInput
+                value={answer}
+                onChangeText={setAnswer}
+                onSubmitEditing={() => { if (hasAnswer) handleReveal(); }}
+                enablesReturnKeyAutomatically
+                placeholder={t("review.answer_placeholder")}
+                placeholderTextColor={tokens.text.tertiary}
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="done"
+                accessibilityLabel={t("review.answer_label")}
+                style={styles.answerInput}
+              />
+              <Button
+                label={hasAnswer ? t("review.check") : t("review.reveal")}
+                onPress={handleReveal}
+                variant={hasAnswer ? "primary" : "secondary"}
+                stacked={hasAnswer}
+              />
+            </View>
+          ) : (
+            <View style={styles.recallResult}>
+              <Text
+                accessibilityLiveRegion="polite"
+                style={[
+                  styles.recallResultText,
+                  {
+                    color: recallCorrect
+                      ? tokens.semantic.success
+                      : tokens.semantic.error,
+                  },
+                ]}
+              >
+                {recallCorrect ? t("review.correct") : t("review.incorrect")}
+              </Text>
+              <Button
+                label={t("common.continue")}
+                onPress={() => handleRecall(recallCorrect ? "ok" : "forgot")}
+                loading={savingRecall}
+                stacked
+              />
+            </View>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -336,10 +335,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 8,
     paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: tokens.border.light,
   },
-  backBtn: { minWidth: 72 },
+  track: { height: 4, backgroundColor: tokens.border.light },
+  fill: { height: 4, backgroundColor: tokens.brand.primary },
+  viewport: { flex: 1 },
+  pressed: { opacity: 0.55 },
+  attempt: { fontSize: 16, color: tokens.text.secondary, textAlign: "center" },
+  listen: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  backBtn: { minHeight: 44, justifyContent: "center", flexShrink: 1 },
   backText: {
     color: tokens.text.secondary,
     fontSize: 15,
@@ -353,19 +362,21 @@ const styles = StyleSheet.create({
   },
 
   body: {
-    flex: 1,
+    flexGrow: 1,
+    width: "100%",
+    maxWidth: 560,
+    alignSelf: "center",
     paddingHorizontal: 20,
-    paddingTop: 24,
-    paddingBottom: 32,
-    justifyContent: "space-between",
+    paddingVertical: 16,
   },
 
   card: {
     backgroundColor: tokens.bg.surfaceContainer,
     borderRadius: tokens.radius.lg,
     paddingHorizontal: 24,
-    paddingVertical: 40,
-    minHeight: 280,
+    paddingVertical: 24,
+    flexGrow: 1,
+    minHeight: 144,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1.5,
@@ -373,7 +384,8 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   sourceContext: {
-    fontSize: 11,
+    textAlign: "center",
+    fontSize: 14,
     fontWeight: tokens.weight.bold,
     color: tokens.text.tertiary,
     letterSpacing: 0.8,
@@ -395,6 +407,7 @@ const styles = StyleSheet.create({
     marginVertical: 8,
   },
   backWord: {
+    flexShrink: 1,
     fontSize: 28,
     fontWeight: tokens.weight.extrabold,
     color: tokens.brand.tertiary,
@@ -432,7 +445,7 @@ const styles = StyleSheet.create({
 
   // empty
   empty: {
-    flex: 1,
+    flexGrow: 1,
     paddingHorizontal: 32,
     alignItems: "center",
     justifyContent: "center",
@@ -490,6 +503,7 @@ const styles = StyleSheet.create({
     borderBottomColor: tokens.border.light,
   },
   doneRowLabel: {
+    flexShrink: 1,
     fontSize: 14,
     color: tokens.text.secondary,
     fontWeight: tokens.weight.semibold,
