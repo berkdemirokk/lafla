@@ -140,46 +140,6 @@ export default function VoiceJournalScreen() {
     }
   }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      focused.current = true;
-      // Returning from Settings does not remount the screen.
-      const refreshPermission = async () => {
-        const read = ++permissionRead.current;
-        try {
-          const { granted, canAskAgain } = await Audio.getPermissionsAsync();
-          if (read === permissionRead.current) setPermission({ granted, canAskAgain });
-        } catch {
-          // Keep the last known status until another read or explicit tap.
-        }
-      };
-      void refreshPermission();
-      const subscription = AppState.addEventListener("change", state => {
-        if (state === "active") void refreshPermission();
-      });
-      setBusy(transitioning.current);
-      setIsRecording(false);
-      void load();
-      void trackEvent("voice_journal_opened").catch(() => {});
-      return () => {
-        subscription.remove();
-        permissionRead.current++;
-        focused.current = false;
-        generation.current++;
-        if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current);
-        const active = recordingRef.current;
-        recordingRef.current = null;
-        if (active) {
-          transitioning.current = true;
-          void active.stopAndUnloadAsync().catch(() => {}).then(restorePlayback).finally(() => {
-            transitioning.current = false;
-            if (focused.current) setBusy(false);
-          });
-        }
-      };
-    }, [load]),
-  );
-
   useEffect(() => {
     return () => {
       // Cleanup on unmount: stop any active recording + sound.
@@ -296,7 +256,7 @@ export default function VoiceJournalScreen() {
     }
   };
 
-  const stopRecording = async () => {
+  const stopRecording = useCallback(async () => {
     const rec = recordingRef.current;
     if (!rec || transitioning.current) return;
     transitioning.current = true;
@@ -346,7 +306,49 @@ export default function VoiceJournalScreen() {
       transitioning.current = false;
       if (focused.current) setBusy(false);
     }
-  };
+  }, [load, t]);
+
+  useFocusEffect(
+    useCallback(() => {
+      focused.current = true;
+      // Returning from Settings does not remount the screen.
+      const refreshPermission = async () => {
+        const read = ++permissionRead.current;
+        try {
+          const { granted, canAskAgain } = await Audio.getPermissionsAsync();
+          if (read === permissionRead.current) setPermission({ granted, canAskAgain });
+        } catch {
+          // Keep the last known status until another read or explicit tap.
+        }
+      };
+      void refreshPermission();
+      const subscription = AppState.addEventListener("change", state => {
+        if (state === "active") void refreshPermission();
+        else if ((state === "inactive" || state === "background") && recordingRef.current) void stopRecording();
+        else if (state === "background" && transitioning.current) generation.current++;
+      });
+      setBusy(transitioning.current);
+      setIsRecording(false);
+      void load();
+      void trackEvent("voice_journal_opened").catch(() => {});
+      return () => {
+        subscription.remove();
+        permissionRead.current++;
+        focused.current = false;
+        generation.current++;
+        if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current);
+        const active = recordingRef.current;
+        recordingRef.current = null;
+        if (active) {
+          transitioning.current = true;
+          void active.stopAndUnloadAsync().catch(() => {}).then(restorePlayback).finally(() => {
+            transitioning.current = false;
+            if (focused.current) setBusy(false);
+          });
+        }
+      };
+    }, [load, stopRecording]),
+  );
 
   const handleAnalyze = async (entry: VoiceEntry) => {
     if (analyzingId) return;

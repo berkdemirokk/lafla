@@ -1,4 +1,4 @@
-import { AppState } from "react-native";
+import { Alert, AppState } from "react-native";
 import { act } from "react-test-renderer";
 
 const mockBack = jest.fn();
@@ -36,6 +36,7 @@ jest.mock("../../lib/voice-journal", () => ({
 }));
 const mockPrepare = jest.fn(async () => {});
 const mockStart = jest.fn(async () => {});
+const mockStatus = jest.fn(async () => ({ isDoneRecording: true, durationMillis: 2500 }));
 const mockStop = jest.fn(async () => {});
 jest.mock("expo-av", () => ({
   Audio: {
@@ -46,7 +47,7 @@ jest.mock("expo-av", () => ({
       prepareToRecordAsync = mockPrepare;
       startAsync = mockStart;
       stopAndUnloadAsync = mockStop;
-      getStatusAsync = async () => ({ isDoneRecording: true, durationMillis: 2500 });
+      getStatusAsync = mockStatus;
       getURI = () => "file:///sample.m4a";
     },
   },
@@ -54,10 +55,14 @@ jest.mock("expo-av", () => ({
 import Screen from "../../app/voice-journal";
 import { saveEntry } from "../../lib/voice-journal";
 import { t } from "../../lib/i18n";
-import { byLabel, render, flush } from "../../test-utils/rtr";
+import { byLabel, render, flush, press, hasText } from "../../test-utils/rtr";
 import { Audio } from "expo-av";
 
-beforeEach(() => { jest.clearAllMocks(); });
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(AppState, "addEventListener").mockReturnValue({ remove: jest.fn() });
+});
+afterEach(() => { jest.restoreAllMocks(); });
 
 test("double taps start and save only one journal entry", async () => {
   const r = await render(<Screen />);
@@ -108,6 +113,7 @@ test("three Settings round trips refresh the warning without recording", async (
   try {
     const r = await render(<Screen />);
     await flush();
+    expect(listener.mock.calls.filter(([event]) => event === "change")).toHaveLength(1);
     const onChange = listener.mock.calls.find(([event]) => event === "change")![1];
     const settings = () => byLabel(r, t("voice_journal.open_settings"));
     for (let cycle = 0; cycle < 3; cycle++) {
@@ -124,5 +130,77 @@ test("three Settings round trips refresh the warning without recording", async (
   } finally {
     listener.mockRestore();
     read.mockRestore();
+  }
+});
+
+test("the timer stops and saves once at two minutes", async () => {
+  jest.useFakeTimers();
+  try {
+    const r = await render(<Screen />);
+    mockStatus.mockResolvedValueOnce({ isDoneRecording: true, durationMillis: 120000 });
+    await press(r, t("voice_journal.new"));
+    await act(async () => { jest.advanceTimersByTime(119999); });
+    expect(hasText(r, "1:59")).toBe(true);
+    expect(mockStop).not.toHaveBeenCalled();
+    await act(async () => { jest.advanceTimersByTime(1); });
+    expect(mockStop).toHaveBeenCalledTimes(1);
+    expect(saveEntry).toHaveBeenCalledWith({ uri: "file:///sample.m4a", durationMs: 120000 });
+    await act(async () => { jest.advanceTimersByTime(2000); });
+    expect(saveEntry).toHaveBeenCalledTimes(1);
+    await act(async () => r.unmount());
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+function changeAppState(state: "active" | "inactive" | "background") {
+  for (const [event, notify] of jest.mocked(AppState.addEventListener).mock.calls) {
+    if (event === "change") notify(state);
+  }
+}
+
+test("an interruption saves the current clip once and never restarts the mic", async () => {
+  const r = await render(<Screen />);
+  await press(r, t("voice_journal.new"));
+  await act(async () => { changeAppState("inactive"); changeAppState("background"); });
+  await act(async () => { changeAppState("active"); });
+  expect(saveEntry).toHaveBeenCalledTimes(1);
+  expect(mockStop).toHaveBeenCalledTimes(1);
+  expect(mockStart).toHaveBeenCalledTimes(1);
+  expect(Audio.setAudioModeAsync).toHaveBeenLastCalledWith(expect.objectContaining({ allowsRecordingIOS: false }));
+  await act(async () => r.unmount());
+});
+
+test("backgrounding during preparation cancels even when returning before it resolves", async () => {
+  let resume!: () => void;
+  mockPrepare.mockImplementationOnce(() => new Promise<void>(resolve => { resume = resolve; }));
+  const r = await render(<Screen />);
+  let pending!: Promise<void>;
+  await act(async () => { pending = byLabel(r, t("voice_journal.new"))[0].props.onPress(); });
+  await act(async () => { changeAppState("background"); changeAppState("active"); });
+  await act(async () => { resume(); await pending; });
+  expect(mockStart).not.toHaveBeenCalled();
+  expect(mockStop).toHaveBeenCalledTimes(1);
+  expect(saveEntry).not.toHaveBeenCalled();
+  await act(async () => r.unmount());
+});
+
+test("a short clip gives feedback and a retry at 1500ms saves", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    const r = await render(<Screen />);
+    for (const durationMillis of [1499, 1500]) {
+      mockStatus.mockResolvedValueOnce({ isDoneRecording: true, durationMillis });
+      await press(r, t("voice_journal.new"));
+      await press(r, t("voice_journal.stop"));
+      if (durationMillis < 1500) {
+        expect(saveEntry).not.toHaveBeenCalled();
+        expect(alert).toHaveBeenCalledWith(t("voice_journal.short_title"), t("voice_journal.short_body"));
+      }
+    }
+    expect(saveEntry).toHaveBeenCalledTimes(1);
+    await act(async () => r.unmount());
+  } finally {
+    alert.mockRestore();
   }
 });
