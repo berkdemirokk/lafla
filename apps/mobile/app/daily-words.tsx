@@ -5,7 +5,7 @@
 // 3. Done: score, words go into the SRS review queue, streak counts.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
@@ -57,6 +57,7 @@ export default function DailyWordsScreen() {
   const [saving, setSaving] = useState(false);
   const reviewAsked = useRef(false);
   const finishing = useRef(false);
+  const answered = useRef(false);
   const dayKeyRef = useRef<string | undefined>(undefined);
 
   const load = useCallback(async () => {
@@ -106,9 +107,13 @@ export default function DailyWordsScreen() {
   };
 
   const choose = (option: string) => {
-    if (!question || picked) return;
+    if (!question || answered.current) return;
+    answered.current = true;
     const correct = option === question.word.word;
     setPicked(option);
+    AccessibilityInfo.announceForAccessibility(
+      correct ? t("exercise.correct") : t("exercise.correct_answer", { answer: question.word.word }),
+    );
     void Haptics.notificationAsync(
       correct
         ? Haptics.NotificationFeedbackType.Success
@@ -123,6 +128,7 @@ export default function DailyWordsScreen() {
     setSaving(true);
     try {
       const res = await completeTodayWords(all, new Date(), dayKeyRef.current);
+      setStatus("ready");
       setCorrectCount(res.correctCount);
       setPhase("done");
       if (!res.alreadyCompleted && !reviewAsked.current && words.length > 0) {
@@ -143,6 +149,7 @@ export default function DailyWordsScreen() {
       void finish(results);
     } else {
       setIdx(idx + 1);
+      answered.current = false;
       setPicked(null);
     }
   };
@@ -151,7 +158,14 @@ export default function DailyWordsScreen() {
     return (
       <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <ThemedStatusBar />
-        <AsyncScreenState status={status} onRetry={() => void load()} />
+        <AsyncScreenState
+          status={status}
+          onRetry={() => {
+            if (phase !== "check") return void load();
+            setStatus("loading");
+            void finish(results);
+          }}
+        />
       </SafeAreaView>
     );
   }
@@ -211,10 +225,10 @@ export default function DailyWordsScreen() {
                 onPress={() => void speak(w.word).catch(() => {})}
                 style={({ pressed }) => [styles.wordRow, pressed && styles.pressed]}
                 accessibilityRole="button"
-                accessibilityLabel={t("dailyWords.listen", { word: w.word })}
+                accessibilityLabel={[t("dailyWords.listen", { word: w.word }), w.translation].join(", ")}
               >
                 <Text style={styles.wordRowEn}>{w.word}</Text>
-                <Text style={styles.wordRowTr} numberOfLines={1}>
+                <Text style={styles.wordRowTr}>
                   {w.translation}
                 </Text>
               </Pressable>
@@ -240,7 +254,7 @@ export default function DailyWordsScreen() {
       <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <ThemedStatusBar />
         {header}
-        <View style={styles.body}>
+        <ScrollView key={`learn-${idx}`} contentContainerStyle={styles.body}>
           <View style={styles.card} testID="daily-words-learn-card">
             <Text style={styles.levelPill}>{current.cefr}</Text>
             <Pressable
@@ -277,7 +291,7 @@ export default function DailyWordsScreen() {
             stacked
             testID={idx + 1 >= words.length ? "daily-words-start-check" : "daily-words-next"}
           />
-        </View>
+        </ScrollView>
       </SafeAreaView>
     );
   }
@@ -296,7 +310,7 @@ export default function DailyWordsScreen() {
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <ThemedStatusBar />
       {header}
-      <View style={styles.body}>
+      <ScrollView key={`check-${idx}`} contentContainerStyle={styles.body}>
         <View style={styles.checkTop}>
         <View style={styles.questionCard}>
           <Text style={styles.questionHint}>{t("dailyWords.question_hint")}</Text>
@@ -322,7 +336,7 @@ export default function DailyWordsScreen() {
                   pressed && !picked && styles.pressed,
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel={option}
+                accessibilityLabel={showCorrect ? t("exercise.correct_answer", { answer: option }) : option}
                 accessibilityState={{ disabled: Boolean(picked), selected: isPicked }}
               >
                 <Text
@@ -356,7 +370,7 @@ export default function DailyWordsScreen() {
           stacked
           testID={isLast ? "daily-words-finish" : "daily-words-continue"}
         />
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -380,6 +394,8 @@ const styles = StyleSheet.create({
     fontWeight: tokens.weight.semibold,
   },
   headerTitle: {
+    textAlign: "center",
+    flexShrink: 1,
     fontSize: 15,
     fontWeight: tokens.weight.bold,
     color: tokens.text.primary,
@@ -391,7 +407,7 @@ const styles = StyleSheet.create({
     color: tokens.text.tertiary,
   },
   body: {
-    flex: 1,
+    flexGrow: 1,
     paddingHorizontal: 20,
     paddingTop: 24,
     paddingBottom: 32,
@@ -406,7 +422,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   card: {
-    flex: 1,
+    flexGrow: 1,
     backgroundColor: tokens.bg.surfaceContainer,
     borderRadius: tokens.radius.lg,
     borderWidth: 1.5,
@@ -425,6 +441,7 @@ const styles = StyleSheet.create({
   },
   wordRowInline: { flexDirection: "row", alignItems: "center", gap: 10 },
   cardWord: {
+    flexShrink: 1,
     fontSize: 34,
     fontWeight: tokens.weight.black,
     color: tokens.text.primary,
@@ -547,6 +564,7 @@ const styles = StyleSheet.create({
     backgroundColor: tokens.bg.surfaceContainer,
   },
   wordRowEn: {
+    flexShrink: 1,
     fontSize: 16,
     fontWeight: tokens.weight.bold,
     color: tokens.text.primary,

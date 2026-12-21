@@ -178,7 +178,7 @@ export default function VoiceJournalScreen() {
               ...(!next.canAskAgain
                 ? [{
                     text: t("voice_journal.open_settings"),
-                    onPress: () => void Linking.openSettings().catch(() => {}),
+                    onPress: () => void Linking.openSettings().catch(() => Alert.alert(t("voice_journal.permission_warning"))),
                   }]
                 : []),
             ],

@@ -1,3 +1,4 @@
+import { AccessibilityInfo, ScrollView } from "react-native";
 import { act } from "react-test-renderer";
 
 const mockBack = jest.fn();
@@ -116,10 +117,28 @@ describe("app/daily-words", () => {
     mockToday();
     const r = await render(<DailyWordsScreen />);
     await flush();
+    expect(r.root.findAll((n) => n.type === ScrollView)[0]!.props.contentContainerStyle.flexGrow).toBe(1);
     expect(hasText(r, "word0")).toBe(true);
     expect(hasText(r, "kelime0")).toBe(true);
     expect(hasText(r, "1 / 10")).toBe(true);
     expect(hasLabel(r, t("dailyWords.next_word"))).toBe(true);
+  });
+
+  it("announces the solution after a wrong answer and resets scrolling between questions", async () => {
+    const r = await toCheckPhase();
+    const first = r.root.findAll((n) => n.type === ScrollView)[0]!;
+    const word = texts(r).find((s) => /^kelime\d+$/.test(s))!.replace("kelime", "word");
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => {});
+    try {
+      await answerCurrent(r, false);
+      const solution = t("exercise.correct_answer", { answer: word });
+      expect(announce).toHaveBeenCalledWith(solution);
+      expect(hasLabel(r, solution)).toBe(true);
+      await press(r, t("common.continue"));
+      expect(r.root.findAll((n) => n.type === ScrollView)[0]!).not.toBe(first);
+    } finally {
+      announce.mockRestore();
+    }
   });
 
   it("pressing next 10 times reaches the check phase", async () => {
@@ -144,6 +163,38 @@ describe("app/daily-words", () => {
     expect(hasText(r, t("dailyWords.done_title"))).toBe(true);
     expect(hasText(r, t("dailyWords.done_score", { correct: "5", total: "10" }))).toBe(true);
     expect(hasLabel(r, t("shareCard.button"))).toBe(true);
+  });
+
+  it("retries the same answers after a save failure without restarting the lesson", async () => {
+    completeTodayWords.mockRejectedValueOnce(new Error("disk full"));
+    const r = await toCheckPhase();
+    await answerAllButFinish(r);
+    await press(r, t("dailyWords.finish"));
+    await flush();
+    await press(r, t("common.try_again"));
+    await flush();
+    expect(completeTodayWords).toHaveBeenCalledTimes(2);
+    expect(completeTodayWords.mock.calls[1]![0]).toEqual(completeTodayWords.mock.calls[0]![0]);
+    expect(completeTodayWords.mock.calls[1]![2]).toBe("2026-11-16");
+    expect(hasText(r, t("dailyWords.done_title"))).toBe(true);
+  });
+
+  it("accepts only the first answer tapped in a single render", async () => {
+    const r = await toCheckPhase();
+    const word = texts(r).find((s) => /^kelime\d+$/.test(s))!.replace("kelime", "word");
+    const pick = (label: string) => r.root.findAll(
+      (n) => n.props.accessibilityLabel === label && typeof n.props.onPress === "function",
+    )[0]!.props.onPress();
+    await act(async () => { pick(word); pick(word + "-d1"); });
+    for (let i = 1; i < 10; i++) {
+      await press(r, t("common.continue"));
+      await answerCurrent(r, true);
+    }
+    await press(r, t("dailyWords.finish"));
+    await flush();
+    const answers = completeTodayWords.mock.calls[0]![0];
+    expect(answers).toHaveLength(10);
+    expect(answers[0].correct).toBe(true);
   });
 
   it("double press of finish only completes once", async () => {
@@ -185,6 +236,7 @@ describe("app/daily-words", () => {
     await flush();
     expect(hasText(r, t("dailyWords.done_title"))).toBe(true);
     expect(hasText(r, t("dailyWords.done_score", { correct: "8", total: "10" }))).toBe(true);
+    expect(hasLabel(r, [t("dailyWords.listen", { word: "word0" }), "kelime0"].join(", "))).toBe(true);
     expect(completeTodayWords).not.toHaveBeenCalled();
     await press(r, t("dailyWords.back_today"));
     expect(mockBack).toHaveBeenCalled();

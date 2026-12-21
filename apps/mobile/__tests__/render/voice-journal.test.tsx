@@ -1,4 +1,4 @@
-import { Alert, AppState } from "react-native";
+import { Alert, AppState, Linking } from "react-native";
 import { act } from "react-test-renderer";
 
 const mockBack = jest.fn();
@@ -41,6 +41,9 @@ const mockStop = jest.fn(async () => {});
 jest.mock("expo-av", () => ({
   Audio: {
     getPermissionsAsync: async () => ({ granted: true }),
+    requestPermissionsAsync: jest.fn(async () => ({
+      granted: true, canAskAgain: true, status: "granted", expires: "never",
+    })),
     setAudioModeAsync: jest.fn(async () => {}),
     RecordingOptionsPresets: { HIGH_QUALITY: {} },
     Recording: class {
@@ -131,6 +134,25 @@ test("three Settings round trips refresh the warning without recording", async (
     listener.mockRestore();
     read.mockRestore();
   }
+});
+
+test("a denied permission reports when Settings cannot open", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  const openSettings = jest.spyOn(Linking, "openSettings").mockRejectedValueOnce(new Error("unavailable"));
+  jest.spyOn(Audio, "getPermissionsAsync").mockResolvedValue({
+    granted: false, canAskAgain: false, status: "denied", expires: "never",
+  } as Awaited<ReturnType<typeof Audio.getPermissionsAsync>>);
+  jest.mocked(Audio.requestPermissionsAsync).mockResolvedValueOnce({
+    granted: false, canAskAgain: false, status: "denied", expires: "never",
+  } as Awaited<ReturnType<typeof Audio.requestPermissionsAsync>>);
+  const r = await render(<Screen />);
+  await flush();
+  await press(r, t("voice_journal.new"));
+  const buttons = alert.mock.calls[0]?.[2];
+  await act(async () => { buttons?.[1]?.onPress?.(); await Promise.resolve(); });
+  expect(openSettings).toHaveBeenCalledTimes(1);
+  expect(alert).toHaveBeenLastCalledWith(t("voice_journal.permission_warning"));
+  await act(async () => r.unmount());
 });
 
 test("the timer stops and saves once at two minutes", async () => {
