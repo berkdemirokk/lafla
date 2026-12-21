@@ -36,6 +36,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   View,
+  useWindowDimensions,
   Text,
   StyleSheet,
   ScrollView,
@@ -441,6 +442,8 @@ export default function PaywallScreen() {
   const showDiscountBadge = discountPct > 0;
 
   // What's actually displayed inside the card (changes with toggle).
+  const { width, fontScale } = useWindowDimensions();
+  const stackPlans = width < 370 || fontScale > 1.15;
   const isYearly = selectedPackage === "yearly";
   const cardPrice = isYearly ? yearlyPriceStr : monthlyPriceStr;
   // 2026-05-24 — aylık seçili altyazı sadelik: "Aylık abonelik" duplikasyonu
@@ -568,7 +571,7 @@ export default function PaywallScreen() {
         {/* PLAN TOGGLE — Aylık / Yıllık. Yearly default so the better-LTV
             tier is visually anchored first. Tapping a segment changes which
             card content + CTA target is active. */}
-        <Animated.View style={[styles.toggleRow, cardStyle]}>
+        <Animated.View style={[styles.toggleRow, stackPlans && styles.stackPlans, cardStyle]}>
           <Pressable
             onPress={() => {
               hapticImpact("light");
@@ -859,8 +862,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: tokens.border.outlineVariant,
   },
+  stackPlans: { flexDirection: "column", borderRadius: tokens.radius.lg, gap: 4 },
   toggleSegment: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: "auto",
+    minHeight: 48,
+    flexWrap: "wrap",
+    paddingHorizontal: 8,
     paddingVertical: 10,
     alignItems: "center",
     justifyContent: "center",
@@ -872,6 +880,8 @@ const styles = StyleSheet.create({
     backgroundColor: tokens.brand.primary,
   },
   toggleSegmentText: {
+    flexShrink: 1,
+    textAlign: "center",
     fontSize: 14,
     fontWeight: tokens.weight.extrabold,
     color: tokens.text.secondary,
@@ -887,7 +897,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   discountBadgeText: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: tokens.weight.black,
     color: tokens.brand.onTertiary,
     letterSpacing: 0.4,
@@ -937,6 +947,8 @@ const styles = StyleSheet.create({
     opacity: 0.65,
   },
   planHeader: {
+    flexWrap: "wrap",
+    gap: 10,
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "space-between",
@@ -963,8 +975,9 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   popularPillText: {
+    textAlign: "center",
     color: tokens.brand.onPrimary,
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: tokens.weight.black,
     letterSpacing: 0.6,
   },
@@ -973,6 +986,7 @@ const styles = StyleSheet.create({
     alignItems: "baseline",
   },
   planPrice: {
+    flexShrink: 1,
     color: tokens.brand.primary,
     fontSize: 36,
     fontWeight: tokens.weight.black,

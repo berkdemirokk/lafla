@@ -290,6 +290,8 @@ jobs:
             --output "$RUNNER_TEMP/lafla.ipa"
 
       - name: Upload IPA artifact
+        # The GitHub copy is an optional backup. Apple upload errors remain fatal.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: lafla-ios-ipa
