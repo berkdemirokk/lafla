@@ -346,6 +346,7 @@
   "paywall.alert.purchase_failed_title": "Purchase failed",
   "paywall.alert.purchase_failed_body": "Something went wrong. Please try again.",
   "paywall.alert.unknown_error": "Unknown error",
+  "paywall.per_month": "≈ {price} / month",
   "paywall.monthly_flexible": "Flexible — cancel whenever you want",
   "paywall.yearly_subscription": "Annual subscription",
   "paywall.monthly_subscription": "Monthly subscription",

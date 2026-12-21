@@ -8,7 +8,7 @@
 // Tier UX: segmented toggle at the top (Aylık / Yıllık). Default selection
 // is "yearly" because it's the strategically preferred plan; the toggle
 // switches the single price card content + which PackageId handlePurchase
-// dispatches. "%X indirim" pill is computed live from priceAmountMicros so
+// dispatches. "%X indirim" pill is computed from same-currency store prices so
 // the displayed discount always matches the App Store reality (no risk of
 // Apple 3.1.1 misrepresentation if user re-prices in App Store Connect).
 //
@@ -81,35 +81,14 @@ import {
 import { useSession } from "../lib/useSession";
 import {
   IELTS_MOCK_TEST_PRICE_DISPLAY,
-  PRO_MONTHLY_PRICE_COMPACT,
+  annualDiscount,
   PRO_MONTHLY_PRICE_DISPLAY,
-  PRO_MONTHLY_PRICE_MICROS,
   PRO_YEARLY_PRICE_DISPLAY,
-  PRO_YEARLY_PRICE_MICROS,
 } from "../lib/monetization";
 import { useTranslation } from "../lib/i18n";
 import { useReduceMotionPreference } from "../lib/use-reduce-motion-preference";
 
-// Live price shape — both tiers carry priceAmountMicros so we can compute
-// the discount on the fly without trusting a hardcoded percentage.
-// 2026-05-24 — trialDays eklendi. ASC'de intro offer (free trial) tanımlıysa
-// RevenueCat doldurur; tanımlı değilse undefined → pill gizli kalır.
-type LivePrice = {
-  price: string;
-  micros: number | null;
-  trialDays?: number;
-} | null;
-type LivePrices = { monthly: LivePrice; yearly: LivePrice };
-
-// Fallback display prices when RevenueCat is unavailable (Expo Go, init
-// failure, etc). Keep them roughly aligned with the App Store Connect
-// products so the marketing copy never disagrees with the live tier.
-const FALLBACK_MONTHLY = PRO_MONTHLY_PRICE_DISPLAY;
-const FALLBACK_YEARLY = PRO_YEARLY_PRICE_DISPLAY;
-// Used to compute the fallback discount badge before the live offering
-// resolves. Once live prices arrive, we recompute from micros.
-const FALLBACK_MONTHLY_MICROS = PRO_MONTHLY_PRICE_MICROS;
-const FALLBACK_YEARLY_MICROS = PRO_YEARLY_PRICE_MICROS;
+type LivePrices = NonNullable<Awaited<ReturnType<typeof getOffering>>>;
 
 // Feature row — premium icon library (2026-05-23 — brand audit fix).
 // Emoji'den semantic IconName'e migrate edildi. Paywall conversion-critical
@@ -192,12 +171,11 @@ export default function PaywallScreen() {
   const [loading, setLoading] = useState(false);
   const purchaseInFlightRef = useRef(false);
   const [showSuccess, setShowSuccess] = useState(false);
-  const [, setLive] = useState<boolean | null>(null);
+  const [live, setLive] = useState<boolean | null>(null);
   // 2026-05-25 (B-PAY-7) — Offering fetch fail durumunda kullanıcıya retry
   // sun, sessizce fallback fiyatla CTA'yı tıklatma.
   const [offeringFailed, setOfferingFailed] = useState(false);
   // Both tiers stored — toggle switches the displayed card without re-fetch.
-  // micros is used to compute "X% indirim" without hardcoding the discount.
   const [livePrices, setLivePrices] = useState<LivePrices>({
     monthly: null,
     yearly: null,
@@ -236,22 +214,10 @@ export default function PaywallScreen() {
         setOfferingFailed(true);
         return;
       }
-      setLivePrices({
-        monthly: offering?.monthly
-          ? {
-              price: offering.monthly.price,
-              micros: offering.monthly.priceAmountMicros ?? null,
-              trialDays: offering.monthly.trialDays,
-            }
-          : null,
-        yearly: offering?.yearly
-          ? {
-              price: offering.yearly.price,
-              micros: offering.yearly.priceAmountMicros ?? null,
-              trialDays: offering.yearly.trialDays,
-            }
-          : null,
-      });
+      setLivePrices(offering);
+      if (!offering.yearly || !offering.monthly) {
+        setSelectedPackage(offering.yearly ? "yearly" : "monthly");
+      }
     } catch {
       setOfferingFailed(true);
     }
@@ -352,7 +318,7 @@ export default function PaywallScreen() {
     if (purchaseInFlightRef.current) return;
     // 2026-05-25 (B-PAY-7) — Offering fetch fail durumda CTA tıklatma;
     // kullanıcı yanlış/eksik fiyat üzerine alım deneyemesin.
-    if (offeringFailed) {
+    if (offeringFailed || (!preview && !livePrices[selected]?.price)) {
       hapticImpact("light");
       Alert.alert(
         t("paywall.alert.price_title"),
@@ -464,28 +430,14 @@ export default function PaywallScreen() {
   };
 
   // ─── Derived price + discount display ─────────────────────────────
-  // Live priceString always wins (matches App Store exactly). Fallbacks are
-  // marketing strings that should never disagree with App Store Connect.
-  const monthlyPriceStr = livePrices.monthly?.price ?? FALLBACK_MONTHLY;
-  const yearlyPriceStr = livePrices.yearly?.price ?? FALLBACK_YEARLY;
-
-  // Compute the per-month equivalent of the yearly tier (₺83 / ay) so the
-  // user can compare apples-to-apples. priceAmountMicros from RevenueCat is
-  // an integer in millionths of the currency unit; divide by 12 then format.
-  // Falls back to a marketing approximation when micros isn't available.
-  const yearlyMicros = livePrices.yearly?.micros ?? FALLBACK_YEARLY_MICROS;
-  const yearlyPerMonthMajor = Math.round(yearlyMicros / 12 / 1_000_000);
-  const yearlyPerMonthDisplay = `≈ ₺${yearlyPerMonthMajor} / ay`;
-
-  // Discount % vs paying monthly × 12. We DON'T hardcode — if the user
-  // reprices in App Store Connect, the badge updates from the offering.
-  // Hide the badge entirely if yearly happens to be priced ≥ monthly×12.
-  const monthlyMicros = livePrices.monthly?.micros ?? FALLBACK_MONTHLY_MICROS;
-  const monthlyAnnualCost = monthlyMicros * 12;
-  const discountPct =
-    yearlyMicros > 0 && monthlyAnnualCost > yearlyMicros
-      ? Math.round(((monthlyAnnualCost - yearlyMicros) / monthlyAnnualCost) * 100)
-      : 0;
+  const preview = __DEV__ && live === false;
+  const pendingPrice = offeringFailed || livePrices.monthly || livePrices.yearly
+    ? t("paywall.alert.price_title") : t("common.loading");
+  const monthlyPriceStr = livePrices.monthly?.price || (preview ? PRO_MONTHLY_PRICE_DISPLAY : pendingPrice);
+  const yearlyPriceStr = livePrices.yearly?.price || (preview ? PRO_YEARLY_PRICE_DISPLAY : pendingPrice);
+  const yearlyPerMonthDisplay = livePrices.yearly?.perMonth
+    ? t("paywall.per_month", { price: livePrices.yearly.perMonth }) : null;
+  const discountPct = annualDiscount(livePrices.monthly, livePrices.yearly);
   const showDiscountBadge = discountPct > 0;
 
   // What's actually displayed inside the card (changes with toggle).
@@ -513,7 +465,9 @@ export default function PaywallScreen() {
     ? t("paywall.trial_label", { days: String(activeTrialDays) })
     : null;
 
-  const ctaLabel = loading
+  const ctaLabel = !preview && !livePrices[selectedPackage]?.price
+    ? t("common.try_again")
+    : loading
     ? "..."
     : trialAvailable
       ? t("paywall.trial_cta", { days: String(activeTrialDays) })
@@ -545,14 +499,14 @@ export default function PaywallScreen() {
             quota: günlük free sahne dolduktan sonra loss-aversion mesaj
             default: cold paywall */}
         <Animated.View style={[styles.hero, heroStyle]}>
-          {isFromIeltsBand ? (
+          {isFromIeltsBand && livePrices.monthly?.price ? (
             <>
               <Text style={styles.title}>{t("paywall.hero.ielts_title", {
-                price: PRO_MONTHLY_PRICE_COMPACT,
+                price: monthlyPriceStr,
               })}</Text>
               <Text style={styles.subtitle}>{t("paywall.hero.ielts_subtitle", {
                 mockPrice: IELTS_MOCK_TEST_PRICE_DISPLAY,
-                price: PRO_MONTHLY_PRICE_COMPACT,
+                price: monthlyPriceStr,
               })}</Text>
             </>
           ) : isFromHardMode ? (
@@ -705,7 +659,7 @@ export default function PaywallScreen() {
           <View style={styles.priceRow}>
             <Text style={styles.planPrice}>{cardPrice}</Text>
           </View>
-          <Text style={styles.planPriceLocal}>{cardPriceLocal}</Text>
+          {cardPriceLocal && <Text style={styles.planPriceLocal}>{cardPriceLocal}</Text>}
 
           {trialAvailable && trialLabel && (
             <View style={styles.trialPill}>

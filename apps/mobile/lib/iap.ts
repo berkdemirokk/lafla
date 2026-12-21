@@ -525,12 +525,16 @@ export async function setUserId(userId: string | null): Promise<void> {
 export async function getOffering(): Promise<{
   monthly: {
     price: string;
-    priceAmountMicros?: number;
+    amount: number;
+    currency: string;
+    perMonth?: string | null;
     trialDays?: number;
   } | null;
   yearly: {
     price: string;
-    priceAmountMicros?: number;
+    amount: number;
+    currency: string;
+    perMonth?: string | null;
     trialDays?: number;
   } | null;
 } | null> {
@@ -548,14 +552,17 @@ export async function getOffering(): Promise<{
       monthly: monthly
         ? {
             price: monthly.priceString,
-            priceAmountMicros: monthly.priceAmountMicros,
+            amount: monthly.price,
+            currency: monthly.currencyCode,
             trialDays: extractTrialDays(monthly),
           }
         : null,
       yearly: yearly
         ? {
             price: yearly.priceString,
-            priceAmountMicros: yearly.priceAmountMicros,
+            amount: yearly.price,
+            currency: yearly.currencyCode,
+            perMonth: yearly.pricePerMonthString,
             trialDays: extractTrialDays(yearly),
           }
         : null,

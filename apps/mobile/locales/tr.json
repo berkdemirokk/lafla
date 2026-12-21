@@ -346,6 +346,7 @@
   "paywall.alert.purchase_failed_title": "Satın alma başarısız",
   "paywall.alert.purchase_failed_body": "Bir şeyler ters gitti. Lütfen tekrar dene.",
   "paywall.alert.unknown_error": "Bilinmeyen hata",
+  "paywall.per_month": "≈ {price} / ay",
   "paywall.monthly_flexible": "Esnek, istediğin zaman dur",
   "paywall.yearly_subscription": "Yıllık abonelik",
   "paywall.monthly_subscription": "Aylık abonelik",

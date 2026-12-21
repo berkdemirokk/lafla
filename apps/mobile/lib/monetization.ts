@@ -7,8 +7,15 @@
 export const PRO_MONTHLY_PRICE_TRY = 99;
 export const PRO_YEARLY_PRICE_TRY = 999;
 
-export const PRO_MONTHLY_PRICE_MICROS = PRO_MONTHLY_PRICE_TRY * 1_000_000;
-export const PRO_YEARLY_PRICE_MICROS = PRO_YEARLY_PRICE_TRY * 1_000_000;
+type StorePrice = { amount: number; currency: string };
+
+export function annualDiscount(month: StorePrice | null, year: StorePrice | null) {
+  if (!month?.currency || !year || month.currency !== year.currency ||
+      !Number.isFinite(month.amount) || !Number.isFinite(year.amount) ||
+      month.amount <= 0 || year.amount <= 0) return 0;
+  const percent = Math.round(100 * (1 - year.amount / (12 * month.amount)));
+  return percent > 0 && percent < 100 ? percent : 0;
+}
 
 export const PRO_MONTHLY_PRICE_DISPLAY = `₺${PRO_MONTHLY_PRICE_TRY} / ay`;
 export const PRO_YEARLY_PRICE_DISPLAY = `₺${PRO_YEARLY_PRICE_TRY} / yıl`;

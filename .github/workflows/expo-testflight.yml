@@ -2,6 +2,11 @@ name: Lafla iOS TestFlight
 
 on:
   workflow_dispatch:
+    inputs:
+      mobile_only:
+        description: "Use the existing deployed backend for client-only updates"
+        type: boolean
+        default: false
   push:
     tags:
       - "lafla-v*"
@@ -191,11 +196,13 @@ jobs:
         run: deno test --allow-read supabase/functions/
 
       - name: Setup Supabase CLI
+        if: ${{ !inputs.mobile_only }}
         uses: supabase/setup-cli@v1
         with:
           version: 2.107.0
 
       - name: Deploy Supabase migrations
+        if: ${{ !inputs.mobile_only }}
         shell: bash
         run: |
           if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
@@ -217,6 +224,7 @@ jobs:
             --yes
 
       - name: Deploy Supabase Edge Functions
+        if: ${{ !inputs.mobile_only }}
         shell: bash
         env:
           AZURE_SPEECH_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
