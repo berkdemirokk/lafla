@@ -15,6 +15,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import {
   FlatList,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -348,7 +349,7 @@ export default function Home() {
           ("Akış · 💕 Flört"); filter clear chip cyan accent (eski jenerik
           gri yerine — Neon Noir semantic). */}
       <View style={styles.topBar}>
-        <Text style={styles.title} numberOfLines={1}>
+        <Text style={styles.title} accessibilityRole="header">
           {t("feed.title")}
           {modeOverride
             ? ` · ${MODE_EMOJI[modeOverride]} ${t(MODE_LABEL_KEYS[modeOverride])}`
@@ -363,7 +364,6 @@ export default function Home() {
             ]}
             accessibilityRole="button"
             accessibilityLabel={t("feed.clear_filter_label")}
-            hitSlop={8}
           >
             <Text style={styles.clearFilterText}>
               {t("feed.clear_filter")}
@@ -419,8 +419,8 @@ export default function Home() {
 function EmptyState({ onTo }: { onTo: () => void }) {
   const { t } = useTranslation();
   return (
-    <View style={styles.emptyWrap}>
-      <Text style={styles.emptyEmoji}>🌙</Text>
+    <ScrollView contentContainerStyle={styles.emptyWrap}>
+      <Text accessible={false} style={styles.emptyEmoji}>🌙</Text>
       <Text style={styles.emptyTitle}>{t("feed.empty_title")}</Text>
       <Text style={styles.emptySub}>
         {t("feed.empty_sub")}
@@ -436,21 +436,24 @@ function EmptyState({ onTo }: { onTo: () => void }) {
       >
         <Text style={styles.emptyCtaText}>{t("feed.go_today")}</Text>
       </Pressable>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: tokens.bg.app },
   topBar: {
-    height: TOP_BAR_HEIGHT,
+    minHeight: TOP_BAR_HEIGHT,
+    gap: 8,
+    flexWrap: "wrap",
     paddingHorizontal: 20,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
   title: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 152,
     fontSize: 20,
     fontWeight: tokens.weight.black,
     color: tokens.text.primary,
@@ -463,6 +466,9 @@ const styles = StyleSheet.create({
   // 2026-05-24 — Mod filter clear chip: jenerik gri → cyan accent (Neon Noir
   // semantic, "şu anki override durumu" göstergesi olarak çağrı yapar).
   clearFilter: {
+    minHeight: 44,
+    maxWidth: "100%",
+    justifyContent: "center",
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: tokens.radius.full,
@@ -478,7 +484,8 @@ const styles = StyleSheet.create({
     fontFamily: tokens.font.sansBold,
   },
   emptyWrap: {
-    flex: 1,
+    flexGrow: 1,
+    paddingVertical: 20,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 32,
@@ -500,6 +507,8 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   emptyCta: {
+    minHeight: 44,
+    justifyContent: "center",
     marginTop: 22,
     paddingHorizontal: 24,
     paddingVertical: 12,
