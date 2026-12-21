@@ -84,6 +84,19 @@ function formatRelativeDate(iso: string, locale: Locale): string {
   return formatter.format(-Math.floor(diffDays / 30), "month");
 }
 
+function restorePlayback() {
+  markRecordingInactive();
+  return Audio.setAudioModeAsync({
+    playsInSilentModeIOS: true,
+    allowsRecordingIOS: false,
+    staysActiveInBackground: false,
+    interruptionModeIOS: 1,
+    interruptionModeAndroid: 1,
+    shouldDuckAndroid: true,
+    playThroughEarpieceAndroid: false,
+  }).catch(() => {});
+}
+
 export default function VoiceJournalScreen() {
   const router = useRouter();
   const { t, locale } = useTranslation();
@@ -95,6 +108,10 @@ export default function VoiceJournalScreen() {
   const [status, setStatus] = useState<AsyncScreenStatus>("loading");
 
   // Recording state.
+  const focused = useRef(false);
+  const generation = useRef(0);
+  const transitioning = useRef(false);
+  const [busy, setBusy] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
   const recordingRef = useRef<Audio.Recording | null>(null);
@@ -123,8 +140,25 @@ export default function VoiceJournalScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      focused.current = true;
+      setBusy(transitioning.current);
+      setIsRecording(false);
       void load();
       void trackEvent("voice_journal_opened").catch(() => {});
+      return () => {
+        focused.current = false;
+        generation.current++;
+        if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current);
+        const active = recordingRef.current;
+        recordingRef.current = null;
+        if (active) {
+          transitioning.current = true;
+          void active.stopAndUnloadAsync().catch(() => {}).then(restorePlayback).finally(() => {
+            transitioning.current = false;
+            if (focused.current) setBusy(false);
+          });
+        }
+      };
     }, [load]),
   );
 
@@ -143,9 +177,6 @@ export default function VoiceJournalScreen() {
     })();
     return () => {
       // Cleanup on unmount: stop any active recording + sound.
-      if (recordingRef.current) {
-        void recordingRef.current.stopAndUnloadAsync().catch(() => {});
-      }
       if (soundRef.current) {
         void soundRef.current.unloadAsync().catch(() => {});
       }
@@ -156,31 +187,39 @@ export default function VoiceJournalScreen() {
   }, []);
 
   const startRecording = async () => {
-    if (!permission?.granted) {
-      const response = await Audio.requestPermissionsAsync().catch(() => null);
-      const next = {
-        granted: response?.granted === true,
-        canAskAgain: response?.canAskAgain !== false,
-      };
-      setPermission(next);
-      if (!next.granted) {
-        Alert.alert(
-          t("voice_journal.permission_title"),
-          t("voice_journal.permission_body"),
-          [
-            { text: t("common.cancel"), style: "cancel" },
-            ...(!next.canAskAgain
-              ? [{
-                  text: t("voice_journal.open_settings"),
-                  onPress: () => void Linking.openSettings().catch(() => {}),
-                }]
-              : []),
-          ],
-        );
-        return;
-      }
-    }
+    if (!focused.current || transitioning.current || recordingRef.current) return;
+    transitioning.current = true;
+    setBusy(true);
+    const session = generation.current;
+    let recording: Audio.Recording | null = null;
+    let changedMode = false;
     try {
+      if (!permission?.granted) {
+        const response = await Audio.requestPermissionsAsync().catch(() => null);
+        if (generation.current !== session) return;
+        const next = {
+          granted: response?.granted === true,
+          canAskAgain: response?.canAskAgain !== false,
+        };
+        setPermission(next);
+        if (!next.granted) {
+          Alert.alert(
+            t("voice_journal.permission_title"),
+            t("voice_journal.permission_body"),
+            [
+              { text: t("common.cancel"), style: "cancel" },
+              ...(!next.canAskAgain
+                ? [{
+                    text: t("voice_journal.open_settings"),
+                    onPress: () => void Linking.openSettings().catch(() => {}),
+                  }]
+                : []),
+            ],
+          );
+          return;
+        }
+      }
+      if (generation.current !== session) return;
       // 2026-05-26 (P0-A fix) — Audio session config'i TAM olmalı.
       // Önceki versiyon sadece allowsRecordingIOS + playsInSilentModeIOS
       // veriyordu; expo-av interruptionMode + staysActiveInBackground'ı
@@ -198,16 +237,21 @@ export default function VoiceJournalScreen() {
         shouldDuckAndroid: true,
         playThroughEarpieceAndroid: false,
       });
+      changedMode = true;
+      if (generation.current !== session) return;
       const uri = await preparePath();
+      if (generation.current !== session) return;
       targetPathRef.current = uri;
       // 2026-05-23 — sweep race fix: kayıt başlamadan önce active URI'yi
       // module-level register et. getEntries() sweep'i bu dosyayı skip eder.
       markRecordingActive(uri);
-      const recording = new Audio.Recording();
+      recording = new Audio.Recording();
       await recording.prepareToRecordAsync(
         Audio.RecordingOptionsPresets.HIGH_QUALITY,
       );
+      if (generation.current !== session) return;
       await recording.startAsync();
+      if (generation.current !== session) return;
       recordingRef.current = recording;
       setIsRecording(true);
       setElapsedMs(0);
@@ -234,14 +278,23 @@ export default function VoiceJournalScreen() {
       // diye düşündürüyordu. Sentry'ye düşür ki AudioSession config drift'ini
       // (background music çalarken kayıt başlatma vs.) tanıyabilelim.
       captureException(err, { source: "voice-journal.startRecording" });
-      markRecordingInactive();
-      Alert.alert(t("voice_journal.start_error_title"), t("voice_journal.start_error_body"));
+      if (generation.current === session) Alert.alert(t("voice_journal.start_error_title"), t("voice_journal.start_error_body"));
+    } finally {
+      if (!recordingRef.current && changedMode) {
+        if (recording) await recording.stopAndUnloadAsync().catch(() => {});
+        await restorePlayback();
+      }
+      transitioning.current = false;
+      if (focused.current) setBusy(false);
     }
   };
 
   const stopRecording = async () => {
     const rec = recordingRef.current;
-    if (!rec) return;
+    if (!rec || transitioning.current) return;
+    transitioning.current = true;
+    recordingRef.current = null;
+    setBusy(true);
     if (elapsedTimerRef.current) {
       clearInterval(elapsedTimerRef.current);
       elapsedTimerRef.current = null;
@@ -282,20 +335,9 @@ export default function VoiceJournalScreen() {
       recordingRef.current = null;
       targetPathRef.current = null;
       // Active URI tracking'i de temizle — sweep tekrar normal çalışsın.
-      markRecordingInactive();
-      // 2026-05-26 (P0-A fix) — Restore TAM playback config. Önceden
-      // short-form çağrı interruption + background flag'larını default'a
-      // düşürüyor, sonraki TTS speak() iOS mute switch ile susuyordu
-      // (2026-05-20 fix'in regresyonu).
-      void Audio.setAudioModeAsync({
-        playsInSilentModeIOS: true,
-        allowsRecordingIOS: false,
-        staysActiveInBackground: false,
-        interruptionModeIOS: 1,
-        interruptionModeAndroid: 1,
-        shouldDuckAndroid: true,
-        playThroughEarpieceAndroid: false,
-      }).catch(() => {});
+      await restorePlayback();
+      transitioning.current = false;
+      if (focused.current) setBusy(false);
     }
   };
 
@@ -422,6 +464,8 @@ export default function VoiceJournalScreen() {
         {/* Recording hero — büyük record button + status */}
         <View style={styles.recordCard}>
           <Pressable
+            disabled={busy}
+            accessibilityState={{ busy, disabled: busy }}
             onPress={isRecording ? stopRecording : startRecording}
             style={({ pressed }) => [
               styles.recordBtn,
