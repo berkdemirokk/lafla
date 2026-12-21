@@ -51,7 +51,8 @@ export function AdBanner() {
     };
   }, []);
 
-  if (show !== true || !adsReady) return null;
+  // A docked banner can intercept an automated tap and take the simulator to Safari.
+  if (show !== true || !adsReady || process.env.EXPO_PUBLIC_SCREEN_TOUR === "true") return null;
 
   return (
     <View accessibilityLabel={t("ads.banner_label")}>

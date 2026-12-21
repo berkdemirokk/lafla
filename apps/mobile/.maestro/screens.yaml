@@ -1,6 +1,6 @@
 appId: com.lafla.app
 name: Lafla screens tour (screenshots for the daily-words feature)
-# Visual tour, not an assertion suite. Run in CI via .github/workflows/ios-screens.yml.
+# Require the entire daily words path. Run in CI via .github/workflows/ios-screens.yml.
 # Path: clean install -> auth skip -> onboarding (interests, level) -> first
 # intro scene (abandoned by relaunch) -> notify opt-in -> Today -> daily words
 # (learn x10, check x10) -> done. Uses testIDs only, so it is language agnostic
@@ -129,13 +129,16 @@ name: Lafla screens tour (screenshots for the daily-words feature)
     commands:
       - tapOn:
           id: "tutorial-start"
+- assertVisible:
+    id: "today-screen"
 - takeScreenshot: 06-today-top
 - scrollUntilVisible:
     element:
       id: "daily-words-card"
     direction: DOWN
+    visibilityPercentage: 95
+    centerElement: true
     timeout: 30000
-    optional: true
 - takeScreenshot: 07-today-daily-words-card
 - tapOn:
     id: "daily-words-card"
@@ -145,54 +148,45 @@ name: Lafla screens tour (screenshots for the daily-words feature)
     visible:
       id: "daily-words-learn-card"
     timeout: 20000
-    optional: true
 - takeScreenshot: 08-daily-words-learn
 - repeat:
     times: 9
     commands:
       - tapOn:
           id: "daily-words-next"
-          optional: true
 - tapOn:
     id: "daily-words-start-check"
-    optional: true
 
 # Check phase: 10 questions. First one gets before/after screenshots.
 - extendedWaitUntil:
     visible:
       id: "daily-words-option-0"
     timeout: 20000
-    optional: true
 - takeScreenshot: 09-daily-words-check-before
 - tapOn:
     id: "daily-words-option-0"
-    optional: true
+- assertVisible:
+    id: "daily-words-continue"
 - takeScreenshot: 10-daily-words-check-after
 - tapOn:
     id: "daily-words-continue"
-    optional: true
 - repeat:
     times: 8
     commands:
       - tapOn:
           id: "daily-words-option-0"
-          optional: true
       - tapOn:
           id: "daily-words-continue"
-          optional: true
 - tapOn:
     id: "daily-words-option-0"
-    optional: true
 - tapOn:
     id: "daily-words-finish"
-    optional: true
 
 # Done screen
 - extendedWaitUntil:
     visible:
       id: "daily-words-done"
     timeout: 20000
-    optional: true
 # The in-app review prompt can pop up ~1.2s after finishing.
 - extendedWaitUntil:
     visible: "Not Now|Şimdi Değil"
@@ -209,5 +203,4 @@ name: Lafla screens tour (screenshots for the daily-words feature)
       id: "daily-words-share"
     direction: DOWN
     timeout: 20000
-    optional: true
 - takeScreenshot: 12-daily-words-done-share
