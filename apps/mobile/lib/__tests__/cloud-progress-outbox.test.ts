@@ -7,6 +7,7 @@ import {
   enqueueCloudProgress,
   flushCloudProgressOutbox,
   getCloudProgressOutboxSize,
+  watchPendingProgress,
 } from "../cloud-progress-outbox";
 
 const entry = (completedAt: string) => ({
@@ -32,6 +33,18 @@ describe("cloud progress outbox", () => {
     await expect(flushCloudProgressOutbox(writer)).resolves.toEqual({ sent: 1, pending: 0 });
     expect(writer).toHaveBeenCalledTimes(1);
     expect(receivedCompletedAt).toBe("2026-01-02");
+  });
+
+  it("clears the pending label on foreground sync and ignores a closed verdict", async () => {
+    const id = await enqueueCloudProgress(entry("2026-01-01"));
+    const open = jest.fn();
+    const closed = jest.fn();
+    const stop = watchPendingProgress(id, open);
+    watchPendingProgress(id, closed)();
+    await flushCloudProgressOutbox(async () => undefined);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(closed).not.toHaveBeenCalled();
+    stop();
   });
 
   it("keeps failed writes and removes them only after a successful retry", async () => {

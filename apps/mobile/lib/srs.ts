@@ -75,7 +75,7 @@ type CompleteLessonArgs = {
   completion_id: string;
 };
 
-type CompleteLessonResult = { xp_earned: number; next_review_at: string };
+type CompleteLessonResult = { xp_earned: number; next_review_at: string; cloudProgressId?: string };
 type CompletionCloudEntry = {
   userId: string;
   lessonState: Record<string, unknown>;
@@ -177,12 +177,14 @@ async function completeLessonInner(args: CompleteLessonArgs): Promise<Completion
   return { xp_earned: xpEarned, next_review_at: nextReview.toISOString() };
 }
 
-async function queueCompletionCloud(receipt: CompletionReceipt): Promise<void> {
-  if (!receipt.cloud_entry) return;
-  await enqueueCloudProgress(receipt.cloud_entry);
+async function queueCompletionCloud(receipt: CompletionReceipt): Promise<CompleteLessonResult> {
+  const { xp_earned, next_review_at } = receipt;
+  if (!receipt.cloud_entry) return { xp_earned, next_review_at };
+  const cloudProgressId = await enqueueCloudProgress(receipt.cloud_entry);
   void flushCloudProgressOutbox().catch((error: unknown) => {
     captureException(error, { source: "srs.completeLesson.flush" });
   });
+  return { xp_earned, next_review_at, cloudProgressId };
 }
 
 export function completeLesson(args: CompleteLessonArgs): Promise<CompleteLessonResult> {
@@ -195,13 +197,7 @@ export function completeLesson(args: CompleteLessonArgs): Promise<CompleteLesson
       receipts = {};
     }
     const existing = receipts[args.completion_id];
-    if (existing) {
-      await queueCompletionCloud(existing);
-      return {
-        xp_earned: existing.xp_earned,
-        next_review_at: existing.next_review_at,
-      };
-    }
+    if (existing) return queueCompletionCloud(existing);
 
     const snapshot = await AsyncStorage.multiGet([...COMPLETION_SNAPSHOT_KEYS]);
     let locallyCommitted = false;
@@ -216,11 +212,7 @@ export function completeLesson(args: CompleteLessonArgs): Promise<CompleteLesson
         JSON.stringify(recentReceipts),
       );
       locallyCommitted = true;
-      await queueCompletionCloud(receipt);
-      return {
-        xp_earned: receipt.xp_earned,
-        next_review_at: receipt.next_review_at,
-      };
+      return await queueCompletionCloud(receipt);
     } catch (error) {
       if (locallyCommitted) throw error;
       const restoreValues = snapshot.filter(

@@ -24,6 +24,7 @@ import {
   Pressable,
   ScrollView,
   Alert,
+  AppState,
   TextInput,
   Platform,
   Linking,
@@ -108,6 +109,7 @@ export default function VoiceJournalScreen() {
   const [status, setStatus] = useState<AsyncScreenStatus>("loading");
 
   // Recording state.
+  const permissionRead = useRef(0);
   const focused = useRef(false);
   const generation = useRef(0);
   const transitioning = useRef(false);
@@ -141,11 +143,27 @@ export default function VoiceJournalScreen() {
   useFocusEffect(
     useCallback(() => {
       focused.current = true;
+      // Returning from Settings does not remount the screen.
+      const refreshPermission = async () => {
+        const read = ++permissionRead.current;
+        try {
+          const { granted, canAskAgain } = await Audio.getPermissionsAsync();
+          if (read === permissionRead.current) setPermission({ granted, canAskAgain });
+        } catch {
+          // Keep the last known status until another read or explicit tap.
+        }
+      };
+      void refreshPermission();
+      const subscription = AppState.addEventListener("change", state => {
+        if (state === "active") void refreshPermission();
+      });
       setBusy(transitioning.current);
       setIsRecording(false);
       void load();
       void trackEvent("voice_journal_opened").catch(() => {});
       return () => {
+        subscription.remove();
+        permissionRead.current++;
         focused.current = false;
         generation.current++;
         if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current);
@@ -162,19 +180,7 @@ export default function VoiceJournalScreen() {
     }, [load]),
   );
 
-  // Read permission without prompting. Ask only after an explicit record tap.
   useEffect(() => {
-    void (async () => {
-      try {
-        const current = await Audio.getPermissionsAsync();
-        setPermission({
-          granted: current.granted,
-          canAskAgain: current.canAskAgain,
-        });
-      } catch {
-        setPermission({ granted: false, canAskAgain: true });
-      }
-    })();
     return () => {
       // Cleanup on unmount: stop any active recording + sound.
       if (soundRef.current) {
@@ -201,6 +207,7 @@ export default function VoiceJournalScreen() {
           granted: response?.granted === true,
           canAskAgain: response?.canAskAgain !== false,
         };
+        permissionRead.current++;
         setPermission(next);
         if (!next.granted) {
           Alert.alert(
@@ -489,6 +496,22 @@ export default function VoiceJournalScreen() {
           </Text>
         </View>
 
+        {permission?.granted === false && permission.canAskAgain === false && (
+          <View style={styles.permWarn}>
+            <Text style={styles.permWarnText}>
+              {t("voice_journal.permission_warning")}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("voice_journal.open_settings")}
+              onPress={() => void Linking.openSettings().catch(() => Alert.alert(t("voice_journal.permission_warning")))}
+              style={({ pressed }) => ({ minHeight: 44, justifyContent: "center", opacity: pressed ? 0.6 : 1 })}
+            >
+              <Text style={styles.settingsLabel}>{t("voice_journal.open_settings")}</Text>
+            </Pressable>
+          </View>
+        )}
+
         {/* Timeline */}
         {entries.length === 0 ? (
           <View style={styles.emptyState}>
@@ -609,13 +632,6 @@ export default function VoiceJournalScreen() {
           </View>
         )}
 
-        {permission?.granted === false && permission.canAskAgain === false && (
-          <View style={styles.permWarn}>
-            <Text style={styles.permWarnText}>
-              {t("voice_journal.permission_warning")}
-            </Text>
-          </View>
-        )}
       </ScrollView>}
     </SafeAreaView>
   );
@@ -886,6 +902,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: tokens.semantic.warning,
   },
+  settingsLabel: { fontSize: 16, fontWeight: "600", color: tokens.text.primary },
   permWarnText: {
     fontSize: 13,
     color: tokens.semantic.warning,

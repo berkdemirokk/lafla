@@ -1,3 +1,4 @@
+import { AppState } from "react-native";
 import { act } from "react-test-renderer";
 
 const mockBack = jest.fn();
@@ -95,4 +96,33 @@ test("leaving an active recording releases the microphone without saving", async
   expect(mockStop).toHaveBeenCalledTimes(1);
   expect(saveEntry).not.toHaveBeenCalled();
   expect(Audio.setAudioModeAsync).toHaveBeenLastCalledWith(expect.objectContaining({ allowsRecordingIOS: false }));
+});
+
+test("three Settings round trips refresh the warning without recording", async () => {
+  const remove = jest.fn();
+  const listener = jest.spyOn(AppState, "addEventListener").mockReturnValue({ remove });
+  let granted = false;
+  const read = jest.spyOn(Audio, "getPermissionsAsync").mockImplementation(async () => ({
+    granted, canAskAgain: granted, status: granted ? "granted" : "denied", expires: "never",
+  } as Awaited<ReturnType<typeof Audio.getPermissionsAsync>>));
+  try {
+    const r = await render(<Screen />);
+    await flush();
+    const onChange = listener.mock.calls.find(([event]) => event === "change")![1];
+    const settings = () => byLabel(r, t("voice_journal.open_settings"));
+    for (let cycle = 0; cycle < 3; cycle++) {
+      expect(settings().length).toBeGreaterThan(0);
+      granted = true;
+      await act(async () => { onChange("active"); });
+      expect(settings()).toHaveLength(0);
+      granted = false;
+      await act(async () => { onChange("active"); });
+    }
+    expect(mockStart).not.toHaveBeenCalled();
+    await act(async () => r.unmount());
+    expect(remove).toHaveBeenCalled();
+  } finally {
+    listener.mockRestore();
+    read.mockRestore();
+  }
 });

@@ -16,6 +16,7 @@ export interface CloudProgressEntry {
 
 type ProgressWriter = (entry: CloudProgressEntry) => Promise<void>;
 
+const syncedListeners = new Set<(id: string) => void>();
 let queueLock: Promise<unknown> = Promise.resolve();
 
 function serialized<T>(work: () => Promise<T>): Promise<T> {
@@ -45,7 +46,7 @@ async function writeOutbox(entries: CloudProgressEntry[]): Promise<void> {
 
 export async function enqueueCloudProgress(
   input: Omit<CloudProgressEntry, "id" | "queuedAt" | "attempts">,
-): Promise<void> {
+): Promise<string> {
   return serialized(async () => {
     const entries = await readOutbox();
     const id = `${input.userId}:${String(input.lessonState.lesson_id ?? "unknown")}`;
@@ -59,6 +60,7 @@ export async function enqueueCloudProgress(
     if (existingIndex >= 0) entries[existingIndex] = next;
     else entries.push(next);
     await writeOutbox(entries);
+    return id;
   });
 }
 
@@ -87,7 +89,7 @@ export async function flushCloudProgressOutbox(
     }
 
     const pending: CloudProgressEntry[] = [];
-    let sent = 0;
+    const sentIds: string[] = [];
     for (const entry of entries) {
       if (activeUserId && entry.userId !== activeUserId) {
         pending.push(entry);
@@ -95,7 +97,7 @@ export async function flushCloudProgressOutbox(
       }
       try {
         await writer(entry);
-        sent += 1;
+        sentIds.push(entry.id);
       } catch (error) {
         pending.push({ ...entry, attempts: entry.attempts + 1 });
         captureException(error, {
@@ -105,8 +107,39 @@ export async function flushCloudProgressOutbox(
       }
     }
     await writeOutbox(pending);
-    return { sent, pending: pending.length };
+    for (const id of sentIds) syncedListeners.forEach(listener => listener(id));
+    return { sent: sentIds.length, pending: pending.length };
   });
+}
+
+// The app also flushes on foreground and sign-in. Retry briefly while
+// the verdict is visible in case connectivity returns without either event.
+export function watchPendingProgress(id: string, onSynced: () => void) {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function stop() {
+    stopped = true;
+    clearTimeout(timer);
+    syncedListeners.delete(handleSync);
+  }
+  function handleSync(sentId: string) {
+    if (stopped || sentId !== id) return;
+    stop();
+    onSynced();
+  }
+  function schedule(attempt: number) {
+    if (stopped || attempt >= 3) return;
+    timer = setTimeout(async () => {
+      await flushCloudProgressOutbox().catch(() => {});
+      schedule(attempt + 1);
+    }, 5000 * 2 ** attempt);
+  }
+  syncedListeners.add(handleSync);
+  void readOutbox().then(entries => {
+    if (entries.some(entry => entry.id === id)) schedule(0);
+    else handleSync(id);
+  }, () => schedule(0));
+  return stop;
 }
 
 export async function getCloudProgressOutboxSize(): Promise<number> {

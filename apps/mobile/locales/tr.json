@@ -450,6 +450,8 @@
   "scenario.progress.finish": "Bitiş, 4 / 4",
   "scenario.exit_label": "Sahneden çık",
   "scenario.progress_label": "Sahne ilerlemesi",
+  "scenario.progress_local": "Cihaza kaydedildi.",
+  "scenario.progress_pending": "Cihaza kaydedildi. Eşitleme bekleniyor.",
   "scenario.progress_saving": "İlerlemen kaydediliyor…",
   "scenario.progress_save_error": "İlerlemen kaydedilemedi. Bu ekrandan ayrılmadan yeniden dene.",
   "scenario.hard_mode": "Hard Mode",

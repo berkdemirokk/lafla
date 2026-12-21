@@ -450,6 +450,8 @@
   "scenario.progress.finish": "Finish, 4 / 4",
   "scenario.exit_label": "Leave the scene",
   "scenario.progress_label": "Scene progress",
+  "scenario.progress_local": "Saved on this device.",
+  "scenario.progress_pending": "Saved on this device. Sync pending.",
   "scenario.progress_saving": "Saving your progress…",
   "scenario.progress_save_error": "Your progress could not be saved. Try again before leaving this screen.",
   "scenario.hard_mode": "Hard Mode",

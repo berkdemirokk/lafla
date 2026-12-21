@@ -90,6 +90,7 @@ import {
 import { ShareCard } from "../../components/ShareCard";
 import { captureRef } from "react-native-view-shot";
 import * as Sharing from "expo-sharing";
+import { watchPendingProgress } from "../../lib/cloud-progress-outbox";
 import { completeLesson } from "../../lib/srs";
 import {
   getNextInPlan,
@@ -465,6 +466,12 @@ export default function ScenarioScreen() {
     "idle" | "saving" | "saved" | "error"
   >("idle");
 
+  const [pendingId, setPendingId] = useState<string>();
+  useEffect(() => {
+    if (!pendingId) return;
+    return watchPendingProgress(pendingId, () => setPendingId(undefined));
+  }, [pendingId]);
+
   // Auto-speak the current setup phrase
   useEffect(() => {
     if (phase !== "setup" || !scenario) return;
@@ -513,13 +520,14 @@ export default function ScenarioScreen() {
       // current_streak, total_xp and last_lesson_at via local-progress.
       await getLocalProfile().catch(() => null);
       try {
-        await completeLesson({
+        const result = await completeLesson({
           lesson_id: scenario.id,
           skill_id: scenario.skill_id,
           accuracy,
           exercises_completed: 1,
           completion_id: completionIdRef.current,
         });
+        setPendingId(result.cloudProgressId);
         setProgressSaveStatus("saved");
         await bumpModeFluency(scenario.mode, accuracy).catch(() => {});
         await recordLessonCompletion({
@@ -649,13 +657,14 @@ export default function ScenarioScreen() {
     setProgressSaveStatus("saving");
     const accuracy = (sceneResult.mastery_score ?? sceneResult.score) / 100;
     try {
-      await completeLesson({
+      const result = await completeLesson({
         lesson_id: scenario.id,
         skill_id: scenario.skill_id,
         accuracy,
         exercises_completed: 1,
         completion_id: completionIdRef.current,
       });
+      setPendingId(result.cloudProgressId);
       setProgressSaveStatus("saved");
       await bumpModeFluency(scenario.mode, accuracy).catch(() => {});
       await recordLessonCompletion({
@@ -1217,6 +1226,7 @@ export default function ScenarioScreen() {
                   : null
               }
               progressSaveStatus={progressSaveStatus}
+              syncPending={!!pendingId}
               onRetrySave={() => void retryProgressSave()}
               onContinue={() => {
                 // Switch-trigger #1 — force-first intro scene biterse:
@@ -1827,6 +1837,7 @@ function VerdictView({
   onContinue,
   planNextLabel,
   progressSaveStatus,
+  syncPending,
   onRetrySave,
 }: {
   scenario: Scenario;
@@ -1845,6 +1856,7 @@ function VerdictView({
    * başlığı buraya gelir. Geçiş manuel kalır; sonuç ekranı otomatik kapanmaz.
    */
   planNextLabel: string | null;
+  syncPending: boolean;
   progressSaveStatus: "idle" | "saving" | "saved" | "error";
   onRetrySave: () => void;
 }) {
@@ -2143,6 +2155,11 @@ function VerdictView({
       )}
 
       <View style={verdictStyles.footer}>
+        {progressSaveStatus === "saved" && (
+          <Text style={verdictStyles.saveStatus} accessibilityLiveRegion="polite">
+            {syncPending ? t("scenario.progress_pending") : t("scenario.progress_local")}
+          </Text>
+        )}
         {progressSaveStatus === "saving" && (
           <Text style={verdictStyles.saveStatus} accessibilityLiveRegion="polite">
             {t("scenario.progress_saving")}
