@@ -1,26 +1,8 @@
-// Lafla — Bugün (Today) — yeni default ekran.
-//
-// 2026-05-21 — 3-ekran yapısı geçişi:
-//   /today  → goal-driven. Daily plan + banner cluster + tek CTA.
-//   /home   → discovery. TikTok swipe feed (banner yok, sahne yok).
-//   /profile → self-reflective. Stats + history + ayarlar.
-//
-// Kullanıcı kritiği: "uygulama karışık olmamalı". Home'da 5 banner +
-// feed + plan üst üste yığılıyordu. Bunlar Today'e taşındı, Home temizlendi.
-//
-// 2026-05-23 — Option E redesign:
-//   • Hero card: pulsing pink halo (slow breathing, 2.2s sin loop)
-//   • Hero backdrop: dual-layer voice waveform (pink dense bass + cyan sparse
-//     melody, opacity 0.20 / 0.14) — echoes the brand voice metaphor.
-//   • Streak chip: 🔥 heartbeat pulse (240ms up, 280ms down, 1.1s rest).
-//   • Banners: stagger drift-in via FadeInDown for kinetic first-impression.
-//   All animations live on the UI thread (Reanimated 3) — pil-friendly, 60fps.
-//
-// Tutorial overlay ilk açılışta burada (Today first impression).
-
+// Lafla — Bugün. Put the next conversation and its goal before secondary tools.
 import { useCallback, useEffect, useState } from "react";
 import { useFocusEffect, useRouter } from "expo-router";
 import { pushRoute, replaceRoute } from "../lib/routes";
+import { Image } from "expo-image";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ThemedStatusBar } from "../components/ThemedStatusBar";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -29,14 +11,11 @@ import Animated, {
   Easing,
   FadeInDown,
   cancelAnimation,
-  interpolate,
-  useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
   withRepeat,
   withSequence,
-  withSpring,
   withTiming,
 } from "react-native-reanimated";
 
@@ -64,7 +43,7 @@ import { TutorialOverlay } from "../components/TutorialOverlay";
 import { DailyWordsCard } from "../components/DailyWordsCard";
 import { AdBanner } from "../components/AdBanner";
 import { StreakRescueButton } from "../components/StreakRescueButton";
-import { VoiceWaveform } from "../components/VoiceWaveform";
+import { getSceneCoverSpec } from "../lib/scene-cover-source";
 import { Icon } from "../components/Icon";
 import { tokens } from "../theme";
 import { TabBar } from "../components/TabBar";
@@ -206,89 +185,8 @@ export default function Today() {
     }).catch(() => {});
   }, [router]);
 
-  // ─── Ambient animations ──────────────────────────────────────────────
-  // Two independent shared-value drivers. They start once on mount and
-  // persist across the load() setState cycles — every focus reload would
-  // otherwise restart the loop and feel jittery. UI-thread only.
-  const heroPulse = useSharedValue(0);
   const streakPulse = useSharedValue(0);
-
-  useEffect(() => {
-    if (reduceMotion) {
-      cancelAnimation(heroPulse);
-      heroPulse.value = 0;
-      return;
-    }
-    // Hero halo: slow 2.2s sin breath. Goes 0→1→0 forever. Drives shadow
-    // opacity + radius so the pink glow gently pumps without distracting.
-    heroPulse.value = withRepeat(
-      withTiming(1, {
-        duration: 2200,
-        easing: Easing.inOut(Easing.sin),
-      }),
-      -1,
-      true,
-    );
-    return () => {
-      cancelAnimation(heroPulse);
-    };
-  }, [heroPulse, reduceMotion]);
-
-  const heroGlowStyle = useAnimatedStyle(() => ({
-    shadowOpacity: 0.32 + heroPulse.value * 0.42, // 0.32 → 0.74
-    shadowRadius: 14 + heroPulse.value * 14, //       14   → 28
-  }));
-
-  const planDoneGlowStyle = useAnimatedStyle(() => ({
-    // Reuse the same driver so done state breathes cyan in sync.
-    shadowOpacity: 0.26 + heroPulse.value * 0.32, // 0.26 → 0.58
-    shadowRadius: 12 + heroPulse.value * 10, //       12   → 22
-  }));
-
-  // ─── Press feedback (2026-05-24 — sade press scale, 3D tilt YOK) ──
-  // Önceki versiyon hero kartına ±4° rotateX/rotateY uyguluyordu. İlk açılışta
-  // tatlı görünüyordu ama 4. kullanımda "kart düşecek mi" hissi veriyordu.
-  // Apple Music kart eğmez. Sadece subtle scale press kalıyor.
-  // scrollY — background waveform parallax driver (korundu, faydalı).
-  // streakFlip — mount'ta streak chip'in spring-pop'u (1 kere, kalıyor).
-  const heroPress = useSharedValue(0); // 0 = idle, 1 = pressed
-  const scrollY = useSharedValue(0);
   const streakFlip = useSharedValue(0);
-
-  const onScroll = useAnimatedScrollHandler({
-    onScroll: (e) => {
-      scrollY.value = e.contentOffset.y;
-    },
-  });
-
-  const onHeroPressIn = () => {
-    heroPress.value = withSpring(1, { damping: 14, stiffness: 200 });
-  };
-  const onHeroPressOut = () => {
-    heroPress.value = withSpring(0, { damping: 16, stiffness: 240 });
-  };
-
-  // 3D press effect: scale + 3D tilt (rotateX) with perspective
-  const heroPressStyle = useAnimatedStyle(() => ({
-    transform: [
-      { perspective: 1000 },
-      { scale: 1 - heroPress.value * 0.02 },
-      { rotateX: `${-2 * heroPress.value}deg` },
-    ],
-  }));
-
-  // Background waveform parallax — moves at ~30% scroll speed for depth.
-  // Top layer (cyan) moves slightly slower than bottom (pink) for layered feel.
-  const heroBackdropBottomStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateY: interpolate(scrollY.value, [0, 200], [0, -30]) },
-    ],
-  }));
-  const heroBackdropTopStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateY: interpolate(scrollY.value, [0, 200], [0, -16]) },
-    ],
-  }));
 
   // Streak chip — Apple Activity ring achievement tarzı subtle pop.
   // 2026-05-23 ilk versiyon 360° rotateY ile flip ediyordu — kullanıcı
@@ -434,12 +332,9 @@ export default function Today() {
 
   const streak = state.profile?.current_streak ?? 0;
   const selectedCoreScene = state.planFirstScene;
-  const selectedCoreFromPlan = Boolean(
-    selectedCoreScene &&
-      state.planRemainingScenes.some(
-        (scene) => scene.lessonId === selectedCoreScene.lessonId,
-      ),
-  );
+  const cover = selectedCoreScene && !state.planIsComplete
+    ? getSceneCoverSpec(selectedCoreScene).fallbackSource
+    : undefined;
   const selectedCoreDuration = getSceneDisplayMinutes(selectedCoreScene);
 
   // 2026-05-24 — Streak heartbeat sadece streak > 0 iken çalışsın. Önceki
@@ -492,11 +387,12 @@ export default function Today() {
   const showEmptyState =
     state.hydrated && !state.planFirstScene && !state.planIsComplete;
 
-  // Streak chip flip — mount-time 360° rotateY. Triggered once when
-  // streak > 0 first becomes true. Combined with existing heartbeat
-  // pulse for layered animation. perspective ensures rotation reads as
-  // 3D card flip, not 2D mirror.
   useEffect(() => {
+    if (reduceMotion) {
+      cancelAnimation(streakFlip);
+      streakFlip.value = 1;
+      return;
+    }
     if (streak > 0 && streakFlip.value === 0) {
       // Delay a bit so the flip lands after the entrance animation.
       streakFlip.value = withDelay(
@@ -507,7 +403,7 @@ export default function Today() {
         }),
       );
     }
-  }, [streak, streakFlip]);
+  }, [streak, streakFlip, reduceMotion]);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]} testID="today-screen">
@@ -552,154 +448,98 @@ export default function Today() {
         </View>
       </View>
 
-      <Animated.ScrollView
+      <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
-        onScroll={onScroll}
-        scrollEventThrottle={16}
       >
         {/* CORE LOOP v2 — tek ana karar: bugün İngilizce nerede lazım? */}
         {state.planFirstScene && !state.planIsComplete ? (
-          <Animated.View style={heroPressStyle}>
-            <Animated.View
-              entering={FadeInDown.duration(420)}
-              style={[styles.coreFrame, heroGlowStyle]}
-            >
-              <View
-                style={styles.heroInnerHighlight}
-                pointerEvents="none"
-              />
-              <View style={styles.heroBackdrop} pointerEvents="none">
-                {/* Parallax: bottom pink waveform scrolls -30px over 200px */}
-                <Animated.View
-                  style={[
-                    styles.heroBackdropLayerBottom,
-                    heroBackdropBottomStyle,
-                  ]}
-                >
-                  <VoiceWaveform
-                    bars={14}
-                    barWidth={3}
-                    gap={8}
-                    height={92}
-                    color={tokens.brand.primary}
-                    decorative
-                  />
-                </Animated.View>
-                {/* Top cyan moves slower (-16px) — depth layering */}
-                <Animated.View
-                  style={[
-                    styles.heroBackdropLayerTop,
-                    heroBackdropTopStyle,
-                  ]}
-                >
-                  <VoiceWaveform
-                    bars={10}
-                    barWidth={3}
-                    gap={12}
-                    height={58}
-                    color={tokens.brand.tertiary}
-                    decorative
-                  />
-                </Animated.View>
-              </View>
-              <View style={styles.coreContent}>
-                <View style={styles.coreTopRow}>
-                  <Text style={styles.coreEyebrow}>
-                    {t("today.hero_eyebrow")}
-                  </Text>
-                  <View style={styles.coreTimeBadge}>
-                    <Text style={styles.coreTimeBadgeText}>
-                      ~{selectedCoreDuration} {t("today.minute_short")}
-                    </Text>
-                  </View>
-                </View>
-
-                <Text style={styles.coreTitle}>{t("today.hero_title")}</Text>
-                <Text style={styles.coreSub}>
-                  {t("today.hero_subtitle")}
+          <Animated.View entering={reduceMotion ? undefined : FadeInDown.duration(250)} style={styles.coreFrame}>
+            {cover && <Image source={cover} style={styles.sceneCover} contentFit="cover" contentPosition={{ top: "13%", left: "50%" }} accessible={false} />}
+            <View style={styles.coreContent}>
+              <View style={styles.coreTopRow}>
+                <Text style={styles.coreEyebrow}>
+                  {t("today.hero_eyebrow")}
                 </Text>
+                {selectedCoreScene?.cefrLevel && (
+                  <Text style={styles.coreTimeBadgeText}>{selectedCoreScene.cefrLevel}</Text>
+                )}
+              </View>
+              <Text accessibilityRole="header" style={styles.coreTitle}>
+                {compactSceneTitle(selectedCoreScene, t("today.scene_fallback"))}
+              </Text>
+              <Text style={styles.coreSub}>{locale === "tr" ? state.planFirstScene.description : t("today.hero_subtitle")}</Text>
 
+              <Pressable
+                onPress={() => {
+                  const scene = selectedCoreScene;
+                  if (scene) {
+                    pushRoute(router, `/scenario/${scene.lessonId}`);
+                  } else {
+                    pushRoute(router, "/home");
+                  }
+                }}
+                style={({ pressed }) => [
+                  styles.corePrimaryCta,
+                  pressed && styles.pressed,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={t("today.start_scene", {
+                  scene: compactSceneTitle(selectedCoreScene, t("today.scene_fallback")),
+                })}
+              >
+                <View style={styles.corePrimaryText}>
+                  <Text style={styles.corePrimaryLabel}>
+                    {t("today.start_short_rehearsal", {
+                      minutes: String(selectedCoreDuration),
+                    })}
+                  </Text>
+                </View>
+                <Icon
+                  name="chevronRight"
+                  size={22}
+                  color={tokens.text.onPrimary}
+                />
+              </Pressable>
 
+              <View style={styles.coreQuickRow}>
                 <Pressable
-                  onPress={() => {
-                    const scene = selectedCoreScene;
-                    if (scene) {
-                      pushRoute(router, `/scenario/${scene.lessonId}`);
-                    } else {
-                      pushRoute(router, "/home");
-                    }
-                  }}
-                  onPressIn={onHeroPressIn}
-                  onPressOut={onHeroPressOut}
+                  onPress={() => pushRoute(router, "/real-life")}
                   style={({ pressed }) => [
-                    styles.corePrimaryCta,
+                    styles.coreQuickAction,
                     pressed && styles.pressed,
                   ]}
                   accessibilityRole="button"
-                  accessibilityLabel={t("today.start_scene", {
-                    scene: compactSceneTitle(selectedCoreScene, t("today.scene_fallback")),
-                  })}
+                  accessibilityLabel={t("today.open_emergency")}
                 >
-                  <View style={styles.corePrimaryText}>
-                    <Text style={styles.corePrimaryLabel}>
-                      {t("today.start_short_rehearsal", {
-                        minutes: String(selectedCoreDuration),
-                      })}
-                    </Text>
-                    <Text style={styles.corePrimarySub} numberOfLines={1}>
-                      {selectedCoreFromPlan
-                        ? t("today.from_plan")
-                        : t("today.for_context")}: {" "}
-                      {compactSceneTitle(selectedCoreScene, t("today.scene_fallback"))}
-                    </Text>
-                  </View>
-                  <Icon
-                    name="chevronRight"
-                    size={22}
-                    color={tokens.text.onPrimary}
-                  />
+                  <Text style={styles.coreQuickTitle}>{t("today.emergency_title")}</Text>
+                  <Text style={styles.coreQuickSub}>
+                    {t("today.emergency_subtitle")}
+                  </Text>
                 </Pressable>
-
-                <View style={styles.coreQuickRow}>
-                  <Pressable
-                    onPress={() => pushRoute(router, "/real-life")}
-                    style={({ pressed }) => [
-                      styles.coreQuickAction,
-                      pressed && styles.pressed,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={t("today.open_emergency")}
-                  >
-                    <Text style={styles.coreQuickTitle}>{t("today.emergency_title")}</Text>
-                    <Text style={styles.coreQuickSub} numberOfLines={2}>
-                      {t("today.emergency_subtitle")}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => pushRoute(router, "/mistake-coach")}
-                    style={({ pressed }) => [
-                      styles.coreQuickAction,
-                      pressed && styles.pressed,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={t("today.open_mistake_coach")}
-                  >
-                    <Text style={styles.coreQuickTitle}>{t("today.mistake_dna")}</Text>
-                    <Text style={styles.coreQuickSub} numberOfLines={2}>
-                      {state.mistakeFocus
-                        ? t("today.mistake_today", { mistake: state.mistakeFocus.label })
-                        : t("today.mistake_locked")}
-                    </Text>
-                  </Pressable>
-                </View>
+                <Pressable
+                  onPress={() => pushRoute(router, "/mistake-coach")}
+                  style={({ pressed }) => [
+                    styles.coreQuickAction,
+                    pressed && styles.pressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("today.open_mistake_coach")}
+                >
+                  <Text style={styles.coreQuickTitle}>{t("today.mistake_dna")}</Text>
+                  <Text style={styles.coreQuickSub}>
+                    {state.mistakeFocus
+                      ? t("today.mistake_today", { mistake: state.mistakeFocus.label })
+                      : t("today.mistake_locked")}
+                  </Text>
+                </Pressable>
               </View>
-            </Animated.View>
+            </View>
           </Animated.View>
         ) : state.planIsComplete ? (
           <Animated.View
             entering={FadeInDown.duration(420)}
-            style={[styles.planDone, planDoneGlowStyle]}
+            style={styles.planDone}
           >
             <Text style={styles.planDoneEmoji}>🎉</Text>
             <Text style={styles.planDoneTitle}>{t("today.plan_done_title")}</Text>
@@ -1086,7 +926,7 @@ export default function Today() {
             </Pressable>
           </Animated.View>
         ) : null}
-      </Animated.ScrollView>
+      </ScrollView>
 
       <AdBanner />
       <TabBar active="today" />
@@ -1162,65 +1002,14 @@ const styles = StyleSheet.create({
   },
   pressed: { opacity: 0.86, transform: [{ scale: 0.98 }] },
 
-  // PLAN HERO — primary pink halo with dual-waveform backdrop.
-  //
-  // 2026-05-23 premium pass:
-  // - borderWidth 2 → 1.5 (Apple HIG: hairline borders feel premium)
-  // - borderColor primary → softer primary mix (60% opacity equivalent)
-  // - shadowOffset 0,0 → 0,4 (subtle drop = "lifted" feel, Apple Music card)
-  // - shadowOpacity 0.55 → 0.45 (less aggressive)
-  // - shadowRadius 22 → 18 (tighter, focused glow)
-  //
-  // The frame owns: backgroundColor, borderRadius, border, shadow (animated),
-  // and overflow:hidden so the backdrop clips to the rounded corners.
-  // The Pressable inside is transparent and owns padding + content layout.
   coreFrame: {
     borderRadius: tokens.radius.lg,
-    backgroundColor: tokens.brand.primarySoft,
-    borderWidth: 1.5,
-    borderColor: tokens.brand.primary,
-    shadowColor: tokens.brand.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.45,
-    shadowRadius: 18,
-    elevation: 10,
-    overflow: "hidden",
-    position: "relative",
-  },
-  // Inner highlight — kart üst kenarında 1px semi-transparent beyaz hat.
-  // iOS button bevel hissi, kartın "yukarıdan ışık alıyor" izlenimi.
-  // Reklamı yok ama tactile premium fark yaratır (Linear / Notion'dan).
-  heroInnerHighlight: {
-    position: "absolute",
-    top: 0,
-    left: 1,
-    right: 1,
-    height: 1,
-    backgroundColor: tokens.border.outline,
-    borderTopLeftRadius: tokens.radius.lg,
-    borderTopRightRadius: tokens.radius.lg,
-  },
-  heroBackdrop: {
-    ...StyleSheet.absoluteFillObject,
+    backgroundColor: tokens.bg.surfaceContainer,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: tokens.border.outlineVariant,
     overflow: "hidden",
   },
-  // Pink dense bass band hugs the bottom — feels like the brand voice
-  // resonating beneath the CTA.
-  heroBackdropLayerBottom: {
-    position: "absolute",
-    bottom: -8,
-    left: 0,
-    right: 0,
-    opacity: 0.22,
-  },
-  // Cyan sparser melody floats near the top — Neon Noir accent contrast.
-  heroBackdropLayerTop: {
-    position: "absolute",
-    top: -6,
-    left: 0,
-    right: 0,
-    opacity: 0.14,
-  },
+  sceneCover: { width: "100%", height: 144 },
   coreContent: {
     padding: 18,
     gap: 12,
@@ -1233,18 +1022,11 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   coreEyebrow: {
-    fontSize: 11,
+    flexShrink: 1,
+    fontSize: 12,
     fontWeight: tokens.weight.extrabold,
     color: tokens.brand.primary,
     letterSpacing: 1.5,
-  },
-  coreTimeBadge: {
-    paddingVertical: 5,
-    paddingHorizontal: 9,
-    borderRadius: tokens.radius.full,
-    backgroundColor: tokens.bg.surfaceContainerHigh,
-    borderWidth: 1,
-    borderColor: tokens.border.outline,
   },
   coreTimeBadgeText: {
     fontSize: 11,
@@ -1259,57 +1041,7 @@ const styles = StyleSheet.create({
     fontFamily: tokens.font.display,
     letterSpacing: -0.7,
   },
-  coreSub: {
-    fontSize: 13,
-    color: tokens.text.secondary,
-    lineHeight: 18,
-    letterSpacing: -0.1,
-  },
-  coreQuestion: {
-    marginTop: 2,
-    fontSize: 13,
-    fontWeight: tokens.weight.extrabold,
-    color: tokens.text.primary,
-    letterSpacing: -0.1,
-  },
-  coreContextGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  coreContextChip: {
-    flexBasis: "31%",
-    flexGrow: 1,
-    minWidth: 92,
-    paddingVertical: 10,
-    paddingHorizontal: 10,
-    borderRadius: 16,
-    backgroundColor: tokens.bg.surfaceContainerHigh,
-    borderWidth: 1,
-    borderColor: tokens.border.outlineVariant,
-    gap: 2,
-  },
-  coreContextChipSelected: {
-    backgroundColor: tokens.brand.tertiarySoft,
-    borderColor: tokens.brand.tertiary,
-  },
-  coreContextLabel: {
-    fontSize: 13,
-    fontWeight: tokens.weight.extrabold,
-    color: tokens.text.primary,
-    letterSpacing: -0.1,
-  },
-  coreContextLabelSelected: {
-    color: tokens.brand.tertiary,
-  },
-  coreContextDetail: {
-    fontSize: 10,
-    color: tokens.text.tertiary,
-    lineHeight: 13,
-  },
-  coreContextDetailSelected: {
-    color: tokens.text.secondary,
-  },
+  coreSub: { fontSize: 16, color: tokens.text.secondary, lineHeight: 23 },
   corePrimaryCta: {
     marginTop: 2,
     flexDirection: "row",
@@ -1320,11 +1052,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     borderRadius: tokens.radius.full,
     backgroundColor: tokens.brand.primary,
-    shadowColor: tokens.brand.primary,
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: 0.45,
-    shadowRadius: 14,
-    elevation: 8,
+    minHeight: 52,
   },
   corePrimaryText: {
     flex: 1,
@@ -1336,17 +1064,11 @@ const styles = StyleSheet.create({
     color: tokens.brand.onPrimary,
     letterSpacing: -0.1,
   },
-  corePrimarySub: {
-    fontSize: 11,
-    color: tokens.brand.onPrimary,
-    opacity: 0.82,
-  },
-  coreQuickRow: {
-    flexDirection: "row",
-    gap: 10,
-  },
+  coreQuickRow: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   coreQuickAction: {
-    flex: 1,
+    flexBasis: 138,
+    flexGrow: 1,
+    minHeight: 48,
     paddingVertical: 12,
     paddingHorizontal: 12,
     borderRadius: 16,
@@ -1356,15 +1078,15 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   coreQuickTitle: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: tokens.weight.extrabold,
     color: tokens.text.primary,
     letterSpacing: -0.1,
   },
   coreQuickSub: {
-    fontSize: 12,
-    color: tokens.text.tertiary,
-    lineHeight: 16,
+    fontSize: 14,
+    color: tokens.text.secondary,
+    lineHeight: 20,
   },
 
   planDone: {
