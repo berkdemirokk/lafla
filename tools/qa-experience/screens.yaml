@@ -1,0 +1,93 @@
+appId: com.lafla.qaexperience
+name: Offline synthetic Lafla experience screenshots
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: "today-screen"
+    timeout: 45000
+- extendedWaitUntil:
+    visible:
+      id: "qa-start-scene"
+    timeout: 20000
+- takeScreenshot: 01-today
+- tapOn:
+    id: "qa-start-scene"
+- extendedWaitUntil:
+    visible:
+      id: "qa-exit-scene"
+    timeout: 30000
+- takeScreenshot: 02-scene-entry
+- tapOn:
+    id: "qa-exit-scene"
+- extendedWaitUntil:
+    visible:
+      id: "today-screen"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "daily-words-card"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: 03-daily-words-entry
+- tapOn:
+    id: "daily-words-card"
+- extendedWaitUntil:
+    visible:
+      id: "daily-words-learn-card"
+    timeout: 20000
+- takeScreenshot: 04-word-learn
+- repeat:
+    times: 9
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "daily-words-next"
+          direction: DOWN
+      - tapOn:
+          id: "daily-words-next"
+- scrollUntilVisible:
+    element:
+      id: "daily-words-start-check"
+    direction: DOWN
+- tapOn:
+    id: "daily-words-start-check"
+- extendedWaitUntil:
+    visible:
+      id: "daily-words-option-0"
+    timeout: 20000
+- takeScreenshot: 05-word-recall
+- tapOn:
+    id: "daily-words-option-0"
+- scrollUntilVisible:
+    element:
+      id: "daily-words-continue"
+    direction: DOWN
+- takeScreenshot: 06-word-correction
+- tapOn:
+    id: "daily-words-continue"
+- repeat:
+    times: 8
+    commands:
+      - tapOn:
+          id: "daily-words-option-0"
+      - scrollUntilVisible:
+          element:
+            id: "daily-words-continue"
+          direction: DOWN
+      - tapOn:
+          id: "daily-words-continue"
+- tapOn:
+    id: "daily-words-option-0"
+- scrollUntilVisible:
+    element:
+      id: "daily-words-finish"
+    direction: DOWN
+- tapOn:
+    id: "daily-words-finish"
+- extendedWaitUntil:
+    visible:
+      id: "daily-words-done"
+    timeout: 20000
+- takeScreenshot: 07-word-result
