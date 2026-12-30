@@ -1,21 +1,11 @@
-// Lafla — Shared bottom tab bar.
-//
-// 2026-05-21 — 3-ekran yapısı:
-//   Bugün → /today    (default: daily plan + banners)
-//   Akış  → /home     (TikTok swipe feed)
-//   Profil → /profile (stats + history + ayarlar)
-//
-// Each screen renders this with the active tab key. Pressing the active tab
-// is a no-op; pressing another navigates via router.replace (no back stack
-// build-up between tabs — clean separation).
-
+import { practice } from "../theme/practice";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useTranslation } from "../lib/i18n";
 import { tokens } from "../theme";
 
-const BOTTOM_NAV_HEIGHT = 64;
+const BOTTOM_NAV_HEIGHT = 54;
 
 type TabKey = "today" | "real-life" | "home" | "profile";
 
@@ -38,7 +28,7 @@ export function TabBar({ active }: { active: TabKey }) {
   const { t } = useTranslation();
 
   return (
-    <View style={[styles.nav, { height: BOTTOM_NAV_HEIGHT }]}>
+    <View style={[styles.nav, { minHeight: BOTTOM_NAV_HEIGHT }]}>
       {TABS.map((tab) => {
         const isActive = tab.key === active;
         const label = t(tab.labelKey);
@@ -61,13 +51,15 @@ export function TabBar({ active }: { active: TabKey }) {
             }
             accessibilityState={{ selected: isActive }}
           >
+            <View style={[styles.glyph, isActive && styles.selected]}>
             <Ionicons
               name={isActive ? tab.icon : (`${tab.icon}-outline` as const)}
               size={24}
-              color={isActive ? tokens.brand.primary : tokens.text.tertiary}
+              color={isActive ? practice.lagoon : tokens.text.tertiary}
               accessibilityElementsHidden
               importantForAccessibility="no"
             />
+            </View>
             <Text style={[styles.label, isActive && styles.labelActive]}>
               {label}
             </Text>
@@ -86,23 +78,27 @@ const styles = StyleSheet.create({
     justifyContent: "space-around",
     alignItems: "center",
     paddingHorizontal: 8,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: tokens.border.light,
     backgroundColor: tokens.bg.surfaceContainerLowest,
   },
   tab: {
     flex: 1,
+    minHeight: 48,
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: 6,
   },
+  glyph: { width: 48, height: 28, alignItems: "center", justifyContent: "center", borderRadius: 14 },
+  selected: { backgroundColor: tokens.brand.tertiarySoft },
   tabPressed: { opacity: 0.7 },
   label: {
+    textAlign: "center",
     fontSize: 11,
     fontWeight: tokens.weight.semibold,
     color: tokens.text.tertiary,
     letterSpacing: 0,
     marginTop: 2,
   },
-  labelActive: { color: tokens.brand.primary },
+  labelActive: { color: practice.lagoon },
 });

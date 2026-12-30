@@ -1,23 +1,10 @@
+import { practice } from "../../theme/practice";
+import { Ionicons } from "@expo/vector-icons";
+import { useHeaderHeight } from "@react-navigation/elements";
 // Scenario runner — 4 phases: SETUP → DRILL (opt) → SCENE → VERDICT.
 // Replaces the linear 7-exercise lesson model with a pedagogical arc:
 // Presentation → Controlled Practice → Production → Feedback.
 //
-// Premium polish (Reanimated 3.17):
-//   - PhaseShell wraps each phase render and cross-fades on phase change
-//     (180ms fade-out, 220ms fade-in, 8px translateY).
-//   - A shared, labelled learning progress track shows the actual phase.
-//   - SETUP: vocab hero stacks in with a spring entrance on each step;
-//     "Hazırım" CTA breathes a soft pink halo until the user taps it.
-//   - SCENE: first time the user enters the scene phase, a brief overlay
-//     fades in ("Konuşma başlıyor — hazırsan başla"), auto-dismissing at
-//     1200ms or on tap.
-//   - VERDICT: subtle "level achieved" pulse on the score card when
-//     score ≥ 75; emoji confetti rains down when score ≥ 90.
-//   - Achievement unlocks render as a stacked toast queue; a "+N" pill
-//     hints at how many more milestones are queued behind the active one.
-//   - "← Geri" prompts for confirmation in DRILL/SCENE only — SETUP is
-//     considered safe to abandon (nothing persists until the verdict).
-
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
@@ -43,7 +30,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { BackLabel } from "../../components/BackLabel";
 import { ThemedStatusBar } from "../../components/ThemedStatusBar";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { pushRoute, replaceRoute } from "../../lib/routes";
 import { SafeAreaView } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -246,6 +233,8 @@ export default function ScenarioScreen() {
 
 function ScenarioPractice() {
   const { width, fontScale } = useWindowDimensions();
+  const nativeBar = Platform.OS === "ios";
+  const headerHeight = useHeaderHeight();
   const stackHeader = width < 350 || fontScale >= 1.3;
   const reduceMotion = useReduceMotionPreference();
   const { id, intro } = useLocalSearchParams<{
@@ -921,25 +910,29 @@ function ScenarioPractice() {
           ? { now: 3, text: t("scenario.progress.scene") }
           : { now: 4, text: t("scenario.progress.finish") };
 
+  const title = scenario.title.replace(/\n/g, " ");
+  const back = (
+    <Pressable testID="scenario-exit" onPress={handleExit} style={styles.exitBtn}
+      accessibilityRole="button" accessibilityLabel={t("scenario.exit_label")}>
+      {nativeBar ? <Ionicons name="chevron-back" size={24} color={practice.lagoon} /> :
+        <BackLabel style={styles.exitText}>{t("common.back")}</BackLabel>}
+    </Pressable>
+  );
+
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
+    <SafeAreaView style={styles.safe} edges={nativeBar ? ["bottom"] : ["top", "bottom"]}>
       <ThemedStatusBar />
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <View style={[styles.header, stackHeader && styles.headerStacked]}>
-          <Pressable
-            testID="scenario-exit"
-            onPress={handleExit}
-            style={styles.exitBtn}
-            accessibilityRole="button"
-            accessibilityLabel={t("scenario.exit_label")}
-          >
-            <BackLabel style={styles.exitText}>{t("common.back")}</BackLabel>
-          </Pressable>
-          <Text style={[styles.sessionTitle, stackHeader && styles.sessionTitleStacked]} accessibilityRole="header">{scenario.title.replace(/\n/g, " ")}</Text>
-        </View>
+      {nativeBar && <Stack.Screen options={{
+        title, headerShown: true, headerBackVisible: false, headerShadowVisible: false,
+        headerLeft: () => back, headerStyle: { backgroundColor: tokens.bg.app },
+        headerTintColor: practice.ink, gestureEnabled: phase === "setup" || phase === "verdict",
+      }} />}
+      <KeyboardAvoidingView style={styles.flex} keyboardVerticalOffset={nativeBar ? headerHeight : 0}
+        behavior={nativeBar ? "padding" : undefined}>
+        {!nativeBar && <View style={[styles.header, stackHeader && styles.headerStacked]}>
+          {back}
+          <Text style={[styles.sessionTitle, stackHeader && styles.sessionTitleStacked]} accessibilityRole="header">{title}</Text>
+        </View>}
         <View style={styles.sessionProgress}>
           <LearningProgress label={t("scenario.progress_label")} detail={phaseProgress.text}
             current={(phase === "verdict" ? 4 : phaseProgress.now - 1) - (directStart.current ? 2 : 0)}
@@ -1109,7 +1102,7 @@ function ScenarioPractice() {
                   Yeni NPC ise (null) render edilmez — yabancı hissi natural. */}
               {npcRel && npcRel.sceneCount > 0 && (
                 <View style={styles.npcRelBanner}>
-                  <Text style={styles.npcRelEmoji}>👤</Text>
+                  <Ionicons name="person-outline" size={16} color={practice.lagoon} />
                   <Text style={styles.npcRelName}>{npcRel.name}</Text>
                   <Text style={styles.npcRelSep}>·</Text>
                   <Text
@@ -1575,6 +1568,7 @@ function SetupView({
       {onSpeakNow && (
         <Pressable accessibilityRole="button" onPress={onSpeakNow} testID="scenario-speak-now"
           accessibilityLabel={t("scenario.direct")} style={setupStyles.direct}>
+          <Ionicons name="mic" size={20} color={tokens.text.onPrimary} />
           <Text style={setupStyles.directLabel}>{t("scenario.direct")}</Text>
         </Pressable>
       )}
@@ -1597,7 +1591,7 @@ function SetupView({
         <Animated.View style={[setupStyles.hero, heroStyle]}>
           <View style={setupStyles.wordRow}>
             <Text style={setupStyles.word}>{phrase.en}</Text>
-            <SpeakerButton text={phrase.en} size="lg" />
+            <Ionicons name="volume-high-outline" size={24} color={practice.lagoon} accessibilityElementsHidden />
           </View>
           <View style={setupStyles.divider} />
           {locale === "tr" && <Text style={setupStyles.tr}>{phrase.tr}</Text>}
@@ -1608,7 +1602,7 @@ function SetupView({
         <Animated.View style={[setupStyles.exampleBox, exampleStyle]}>
           <View style={setupStyles.exampleHeader}>
             <Text style={setupStyles.exampleLabel}>{t("scenario.example_usage")}</Text>
-            <SpeakerButton text={phrase.example} size="sm" />
+            <SpeakerButton text={phrase.example} size="lg" />
           </View>
           <Text style={setupStyles.exampleEn}>"{phrase.example}"</Text>
           {locale === "tr" && phrase.example_tr && (
@@ -1618,7 +1612,7 @@ function SetupView({
       )}
 
       <View style={setupStyles.footer}>
-        <Button stacked
+        <Button variant={onSpeakNow ? "secondary" : "primary"} practiceStyle={!onSpeakNow}
           label={
             stepIndex + 1 >= total
               ? t("scenario.ready")
@@ -1680,7 +1674,7 @@ function SceneIntroOverlay({ onDismiss }: { onDismiss: () => void }) {
 }
 
 // ============================================================
-// VerdictView — score reveal, level pulse, confetti
+// VerdictView — assessment and conversation review
 // ============================================================
 
 // CEFR ladder helper for the "B2'ye N sahne kaldı" copy (switch-trigger #3).
@@ -1775,32 +1769,7 @@ function VerdictView({
     }))
     .filter((turn) => turn.response || turn.target);
 
-  // "Level achieved" pulse on the score card once the count-up finishes.
-  // Only triggers at score ≥ 75 so it stays a meaningful reward rather
-  // than a default flourish that fires every verdict.
   const reduceMotion = useReduceMotionPreference();
-  const pulse = useSharedValue(1);
-  useEffect(() => {
-    if (reduceMotion) { cancelAnimation(pulse); pulse.value = 1; return; }
-    if (assessment !== "goal_met") return;
-    // Wait for the count-up to finish (≈900ms) before pulsing so the
-    // user reads the final number first.
-    pulse.value = withDelay(
-      950,
-      withSequence(
-        withTiming(1.06, { duration: 220, easing: Easing.out(Easing.cubic) }),
-        withSpring(1, { damping: 8, stiffness: 180 }),
-      ),
-    );
-    return () => {
-      cancelAnimation(pulse);
-    };
-  }, [assessment, pulse, reduceMotion]);
-
-  const pulseStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: pulse.value }],
-  }));
-
   // Confetti is rare and rewarding — only at ≥90. We seed five emojis
   // with randomized horizontal offset, delay, drift, and final translateY.
   const showConfetti = !reduceMotion && assessment === "goal_met";
@@ -1813,6 +1782,8 @@ function VerdictView({
   const [displayedProgress, setDisplayedProgress] = useState<number | null>(
     null,
   );
+  const motionRef = useRef(reduceMotion);
+  motionRef.current = reduceMotion;
   const savedDeltaRef = useRef(false);
 
   useEffect(() => {
@@ -1833,6 +1804,7 @@ function VerdictView({
       setCefrDelta(d);
       // Animate from before → after over ~700ms starting after the score count-up
       const target = d.after;
+      if (motionRef.current) { setDisplayedProgress(target); return; }
       const start = d.before;
       const totalMs = 700;
       const steps = 30;
@@ -1861,21 +1833,14 @@ function VerdictView({
 
   return (
     <ScrollView contentContainerStyle={verdictStyles.content}>
-      <Text style={verdictStyles.title}>{t("scenario.verdict.title")}</Text>
-      <Text style={verdictStyles.msg}>{verdictMsg}</Text>
-
-      <Animated.View style={[verdictStyles.scoreCard, pulseStyle]}>
-        {/* 2026-05-23 premium: inner highlight, "iOS button bevel" tactile
-            depth. Verdict en kritik psikolojik moment — premium feedback. */}
-        <View style={verdictStyles.scoreCardHighlight} pointerEvents="none" />
-        <Text style={verdictStyles.scoreLabel}>{t("scenario.verdict.result")}</Text>
-        <Text
-          style={verdictStyles.scoreResult}
-          accessibilityLiveRegion="polite"
-        >
-          {assessmentLabel}
-        </Text>
-      </Animated.View>
+      <View style={verdictStyles.scoreCard}>
+        <View style={verdictStyles.resultLine}>
+          <Ionicons name="checkmark-circle" size={24} color={practice.lagoon} accessibilityElementsHidden />
+          <Text accessibilityRole="header" style={verdictStyles.title}>{t("scenario.verdict.title")}</Text>
+        </View>
+        <Text style={verdictStyles.scoreResult} accessibilityLiveRegion="polite">{assessmentLabel}</Text>
+        <Text style={verdictStyles.msg}>{verdictMsg}</Text>
+      </View>
 
       {topMistakes.length > 0 && (
         <View style={verdictStyles.feedbackPremium}>
@@ -1930,6 +1895,7 @@ function VerdictView({
                       {t("scenario.verdict.natural_version")}
                     </Text>
                     <Pressable
+                      style={verdictStyles.playTurn}
                       onPress={() => speak(turn.target!)}
                       accessibilityRole="button"
                       accessibilityLabel={t("scenario.verdict.listen_turn", {
@@ -1937,6 +1903,7 @@ function VerdictView({
                       })}
                       hitSlop={8}
                     >
+                      <Ionicons name="volume-high-outline" size={18} color={practice.lagoon} />
                       <Text style={verdictStyles.takeawayListen}>{t("scenario.verdict.listen")}</Text>
                     </Pressable>
                   </View>
@@ -2031,7 +1998,7 @@ function VerdictView({
           }
           onPress={onContinue}
           disabled={progressSaveStatus !== "saved"}
-          stacked
+          practiceStyle
         />
         {/* Skoru paylaş — Adım 5 (2026-05-20).
             2026-05-25 — Skor >= 60 olmadıkça gösterme. Düşük skoru paylaş
@@ -2274,36 +2241,19 @@ const styles = StyleSheet.create({
   },
   headerStacked: { flexDirection: "column", alignItems: "stretch" },
   sessionTitleStacked: { flex: 0 },
-  exitBtn: { minWidth: 44, minHeight: 44, justifyContent: "center", paddingRight: 14 },
+  exitBtn: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   sessionTitle: { fontSize: 17, fontWeight: tokens.weight.bold, color: tokens.text.primary, flex: 1 },
-  sessionProgress: { paddingHorizontal: 20, paddingBottom: 10 },
+  sessionProgress: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 10 },
   exitText: {
     color: tokens.text.secondary,
     fontSize: 14,
     fontWeight: tokens.weight.semibold,
   },
-  sceneWrap: {
-    flex: 1,
-    paddingHorizontal: 16,
-    paddingBottom: 16,
-  },
+  sceneWrap: { flex: 1, paddingHorizontal: 16, paddingBottom: 4 },
   // NPC ilişki banner — sahnede tanıdık biri varsa subtle chip.
   // Brand-safe: minimal, tek satır, çok az renk. Lafla DNA'sının USP'sini
   // sahnenin başında HİSSETTİRİR (recordInteraction silent yazma yerine).
-  npcRelBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "center",
-    gap: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 9999,
-    backgroundColor: tokens.bg.surfaceContainer,
-    borderWidth: 1,
-    borderColor: tokens.border.outlineVariant,
-    marginBottom: 12,
-    marginTop: 4,
-  },
+  npcRelBanner: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, paddingVertical: 4 },
   npcRelEmoji: { fontSize: 13 },
   npcRelName: {
     fontSize: 13,
@@ -2359,17 +2309,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   // 2026-05-21 — Hard mode toggle (Premium). Setup phase alt kısmında pill.
-  hardModeToggle: {
-    minHeight: 44, justifyContent: "center", maxWidth: "94%",
-    alignSelf: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: tokens.radius.full,
-    borderWidth: 1.5,
-    borderColor: tokens.border.light,
-    backgroundColor: tokens.bg.surfaceContainer,
-    marginBottom: 12,
-  },
+  hardModeToggle: { minHeight: 44, alignSelf: "center", justifyContent: "center", paddingHorizontal: 16, paddingVertical: 10 },
   hardModeToggleActive: {
     borderColor: tokens.semantic.error,
     backgroundColor: tokens.semantic.errorContainer,
@@ -2378,12 +2318,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.4,
     shadowRadius: 10,
   },
-  hardModeToggleText: {
-    textAlign: "center", fontSize: 14,
-    fontWeight: tokens.weight.extrabold,
-    color: tokens.text.secondary,
-    letterSpacing: 0.5,
-  },
+  hardModeToggleText: { ...practice.note, textAlign: "center", fontWeight: "600" },
   hardModeToggleTextActive: {
     color: tokens.semantic.error,
   },
@@ -2402,27 +2337,11 @@ const styles = StyleSheet.create({
 });
 
 const setupStyles = StyleSheet.create({
-  direct: { minHeight: 48, justifyContent: "center", alignItems: "center", padding: 12, marginBottom: 12, borderRadius: tokens.radius.base, backgroundColor: tokens.bg.surfaceContainerHigh },
-  directLabel: { fontSize: 16, fontWeight: tokens.weight.semibold, color: tokens.text.primary, textAlign: "center" },
-  content: {
-    flexGrow: 1,
-    padding: tokens.spacing.md,
-    justifyContent: "center",
-  },
-  labelRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    marginBottom: tokens.spacing.md,
-  },
-  label: {
-    fontSize: 12,
-    color: tokens.text.tertiary,
-    fontWeight: tokens.weight.bold,
-    letterSpacing: 1.4,
-    textAlign: "center",
-  },
+  direct: { ...practice.action, marginBottom: 24 },
+  directLabel: { ...practice.actionLabel },
+  content: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 24 },
+  labelRow: { flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 },
+  label: { ...practice.note, fontWeight: "600" },
   levelBadge: {
     paddingHorizontal: 8,
     paddingVertical: 3,
@@ -2437,78 +2356,18 @@ const setupStyles = StyleSheet.create({
     fontWeight: tokens.weight.extrabold,
     letterSpacing: 0.7,
   },
-  hero: {
-    backgroundColor: tokens.brand.primarySoft,
-    borderWidth: 1,
-    borderColor: tokens.border.outlineVariant,
-    borderRadius: tokens.radius.lg,
-    padding: 24,
-    alignItems: "center",
-    marginBottom: tokens.spacing.md,
-  },
-  wordRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    marginBottom: 14,
-  },
-  word: {
-    flexShrink: 1,
-    fontFamily: tokens.font.display,
-    fontSize: 26,
-    fontWeight: tokens.weight.bold,
-    color: tokens.text.primary,
-    letterSpacing: -0.5,
-    textAlign: "center",
-  },
-  divider: {
-    height: 2,
-    width: 40,
-    backgroundColor: tokens.brand.primaryFixed,
-    marginBottom: 14,
-  },
-  tr: {
-    fontSize: 22,
-    color: tokens.text.primary,
-    fontWeight: tokens.weight.bold,
-    textAlign: "center",
-  },
-  exampleBox: {
-    backgroundColor: tokens.bg.surfaceContainer,
-    borderRadius: tokens.radius.base,
-    padding: tokens.spacing.md,
-  },
-  exampleHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 8,
-  },
-  exampleLabel: {
-    fontSize: 11,
-    color: tokens.text.secondary,
-    fontWeight: tokens.weight.bold,
-    letterSpacing: 1,
-  },
-  exampleEn: {
-    fontSize: 17,
-    color: tokens.text.primary,
-    fontWeight: tokens.weight.semibold,
-    marginBottom: 4,
-    lineHeight: 24,
-  },
-  exampleTr: {
-    fontSize: 14,
-    color: tokens.text.secondary,
-    fontStyle: "italic",
-    lineHeight: 20,
-  },
-  footer: {
-    marginTop: tokens.spacing.lg,
-  },
+  hero: { backgroundColor: practice.paper, padding: 18, borderRadius: 18, gap: 10 },
+  wordRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  word: { flex: 1, fontSize: 26, fontWeight: "600", color: practice.ink },
+  divider: { ...practice.separator },
+  tr: { fontSize: 18, color: tokens.text.secondary },
+  exampleBox: { paddingVertical: 18, gap: 6 },
+  exampleHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  exampleLabel: { ...practice.note, flexShrink: 1 },
+  exampleEn: { ...practice.body },
+  exampleTr: { fontSize: 16, color: tokens.text.secondary },
+  footer: { marginTop: 12 },
 });
-
-
 
 const introStyles = StyleSheet.create({
   overlay: {
@@ -2588,86 +2447,13 @@ const stackStyles = StyleSheet.create({
 });
 
 const verdictStyles = StyleSheet.create({
-  content: {
-    flexGrow: 1,
-    padding: tokens.spacing.md,
-    paddingBottom: tokens.spacing.lg,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  // 2026-05-24 — verdict title Space Grotesk display'a alındı. Önceden
-  // fontFamily set edilmemişti (System render); en kritik dopamin
-  // moment'inin tipografisi sıradan kalıyordu.
-  title: {
-    fontSize: 26,
-    fontWeight: tokens.weight.extrabold,
-    color: tokens.text.primary,
-    letterSpacing: -0.5,
-    marginBottom: 6,
-    fontFamily: tokens.font.display,
-  },
-  msg: {
-    fontSize: 15,
-    color: tokens.text.secondary,
-    textAlign: "center",
-    marginBottom: tokens.spacing.lg,
-    lineHeight: 22,
-    paddingHorizontal: 16,
-    fontFamily: tokens.font.sans,
-  },
-  scoreCard: {
-    alignItems: "center",
-    justifyContent: "center",
-    width: "100%",
-    backgroundColor: tokens.bg.surfaceContainer,
-    paddingHorizontal: 20,
-    paddingVertical: 24,
-    minHeight: 120,
-    borderRadius: tokens.radius.lg,
-    marginBottom: tokens.spacing.md,
-    gap: 4,
-    // 2026-05-23 premium pass: floating drop shadow + hairline border.
-    // "Skor kartı havada lebeliyor" hissi — verdict en kritik psikolojik
-    // moment, premium tactile feedback gerek.
-    borderWidth: 1,
-    borderColor: tokens.border.outlineVariant,
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.07,
-    shadowRadius: 6,
-    elevation: 1,
-    position: "relative",
-    overflow: "hidden",
-  },
-  // Inner highlight — Apple iOS button bevel feel. 1px üst beyaz hat.
-  scoreCardHighlight: {
-    position: "absolute",
-    top: 0,
-    left: 1,
-    right: 1,
-    height: 1,
-    backgroundColor: "rgba(255, 255, 255, 0.10)",
-    borderTopLeftRadius: tokens.radius.lg,
-    borderTopRightRadius: tokens.radius.lg,
-  },
-  scoreLabel: {
-    color: tokens.text.secondary,
-    fontSize: 12,
-    fontWeight: tokens.weight.bold,
-    letterSpacing: 1.4,
-    textAlign: "center",
-  },
-  scoreResult: {
-    fontSize: 30,
-    color: tokens.text.primary,
-    fontWeight: tokens.weight.black,
-    fontFamily: tokens.font.display,
-    textAlign: "center",
-    paddingHorizontal: 20,
-  },
-  // CEFR delta card (switch-trigger #3, 2026-05-20).
-  // Skor count-up'tan sonra 950ms gecikme ile beliren mini kart.
-  // Türk öğrencisinin YDS/IELTS dünyasından geldiği için CEFR = anladığı dil.
+  content: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 32, gap: 14 },
+  resultLine: { flexDirection: "row", alignItems: "center", gap: 8 },
+  title: { ...practice.heading, flexShrink: 1 },
+  scoreCard: { gap: 8, paddingVertical: 8 },
+  scoreResult: { ...practice.title, color: practice.lagoon },
+  msg: { fontSize: 16, color: tokens.text.secondary },
+  playTurn: { minWidth: 44, minHeight: 44, flexDirection: "row", gap: 6, alignItems: "center" },
   cefrCard: {
     alignSelf: "center",
     paddingHorizontal: 18,
@@ -2699,7 +2485,6 @@ const verdictStyles = StyleSheet.create({
     color: tokens.text.primary,
     letterSpacing: -0.8,
     textAlign: "center",
-    fontFamily: tokens.font.display,
   },
   cefrSub: {
     fontSize: 12,
@@ -2726,74 +2511,17 @@ const verdictStyles = StyleSheet.create({
     color: tokens.text.primary,
     fontWeight: tokens.weight.semibold,
   },
-  feedback: {
-    fontSize: 13,
-    color: tokens.text.tertiary,
-    textAlign: "center",
-    paddingHorizontal: 16,
-    lineHeight: 20,
-    marginBottom: tokens.spacing.md,
-  },
-  takeawayCard: {
-    width: "100%",
-    padding: 16,
-    borderRadius: tokens.radius.lg,
-    backgroundColor: tokens.bg.surfaceContainer,
-    borderWidth: 1,
-    borderColor: tokens.border.outlineVariant,
-    marginBottom: tokens.spacing.md,
-    gap: 12,
-  },
-  takeawayLabel: {
-    fontSize: 11,
-    fontWeight: tokens.weight.extrabold,
-    color: tokens.brand.primary,
-    letterSpacing: 1.4,
-  },
-  takeawayIntro: {
-    fontSize: 12,
-    color: tokens.text.secondary,
-    lineHeight: 18,
-  },
-  coachTurnCard: {
-    padding: 12,
-    borderRadius: tokens.radius.base,
-    backgroundColor: tokens.bg.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: tokens.border.light,
-    gap: 10,
-  },
-  takeawayLine: {
-    gap: 4,
-  },
-  takeawayTargetHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-  },
-  takeawaySmallLabel: {
-    fontSize: 11,
-    color: tokens.text.tertiary,
-    fontWeight: tokens.weight.bold,
-  },
-  takeawayListen: {
-    fontSize: 12,
-    color: tokens.brand.tertiary,
-    fontWeight: tokens.weight.extrabold,
-  },
-  takeawayUser: {
-    fontSize: 13,
-    color: tokens.text.secondary,
-    lineHeight: 18,
-    fontStyle: "italic",
-  },
-  takeawayTarget: {
-    fontSize: 15,
-    color: tokens.text.primary,
-    lineHeight: 21,
-    fontWeight: tokens.weight.extrabold,
-  },
+  feedback: { ...practice.note },
+  takeawayCard: { backgroundColor: practice.paper, paddingHorizontal: 16, paddingTop: 16, borderRadius: 18, gap: 8 },
+  takeawayLabel: { ...practice.title },
+  takeawayIntro: { ...practice.note },
+  coachTurnCard: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.border.light, paddingVertical: 16, gap: 8 },
+  takeawayLine: { gap: 4 },
+  takeawayTargetHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" },
+  takeawaySmallLabel: { ...practice.note, fontWeight: "500" },
+  takeawayListen: { fontSize: 16, color: practice.lagoon, fontWeight: "600" },
+  takeawayUser: { ...practice.body },
+  takeawayTarget: { ...practice.title, color: practice.lagoon },
   // 2026-05-21 — Premium deep feedback gate
   feedbackLocked: {
     width: "100%",
@@ -2857,12 +2585,7 @@ const verdictStyles = StyleSheet.create({
     marginTop: "auto",
     gap: 10,
   },
-  saveStatus: {
-    color: tokens.text.secondary,
-    fontSize: 13,
-    lineHeight: 18,
-    textAlign: "center",
-  },
+  saveStatus: { ...practice.note, textAlign: "center", marginBottom: 10 },
   saveError: {
     gap: 10,
     padding: 14,

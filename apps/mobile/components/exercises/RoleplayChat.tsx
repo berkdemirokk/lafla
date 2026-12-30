@@ -1,3 +1,4 @@
+import { practice } from "../../theme/practice";
 // Roleplay Chat — iMessage-style multi-turn conversation with score chips.
 // Cyber-Electric: yellow user bubbles, black NPC bubbles, BLUE score chips.
 
@@ -215,36 +216,6 @@ export function personalizeOpener(
   // leading space.
   // Strategy: replace "greeting [there]" with "greeting name" and keep rest.
   return `${greeting} ${name}${rest}`;
-}
-
-/**
- * Pick a contextual emoji for the NPC avatar based on their role + setting.
- * Falls back to a generic chat bubble when nothing matches. Keeps the header
- * from looking like a placeholder (the previous 👤 made every scene feel
- * identical regardless of context).
- */
-function avatarEmojiFor(role: string, setting: string): string {
-  const ctx = `${role} ${setting}`.toLowerCase();
-  if (/match|date|match|crush|flirt|romance|partner|girlfriend|boyfriend/.test(ctx)) return "💕";
-  if (/coffee|cafe|barista|espresso|latte/.test(ctx)) return "☕";
-  if (/doctor|dr\.|hospital|clinic|gp\b|nurse|er\b|a&e/.test(ctx)) return "🩺";
-  if (/pharmacist|pharmacy|drugstore|eczane/.test(ctx)) return "💊";
-  if (/dentist|dental/.test(ctx)) return "🦷";
-  if (/boss|manager|interview|recruit|hiring|director/.test(ctx)) return "💼";
-  if (/coworker|colleague|team|standup|meeting|slack/.test(ctx)) return "👥";
-  if (/teacher|professor|advisor|tutor|examiner/.test(ctx)) return "📚";
-  if (/waiter|server|restaurant|chef|kitchen|host/.test(ctx)) return "🍽️";
-  if (/friend|buddy|roommate|pal/.test(ctx)) return "🤝";
-  if (/family|mom|dad|parent|sister|brother|cousin/.test(ctx)) return "👨‍👩‍👧";
-  if (/airport|gate|flight|airline|customs|check-in/.test(ctx)) return "✈️";
-  if (/hotel|concierge|reception|bellhop/.test(ctx)) return "🏨";
-  if (/gym|trainer|workout|fitness|coach.*fit/.test(ctx)) return "💪";
-  if (/taxi|driver|uber|lyft|cab/.test(ctx)) return "🚕";
-  if (/shop|store|cashier|sales|retail/.test(ctx)) return "🛍️";
-  if (/bank|teller|atm|currency/.test(ctx)) return "🏦";
-  if (/police|officer|cop/.test(ctx)) return "👮";
-  if (/landlord|neighbor|apartment|rental/.test(ctx)) return "🏠";
-  return "💬";
 }
 
 // CEFR level order — index used for delta comparison. Kept inline (vs a
@@ -1112,18 +1083,24 @@ export function RoleplayChat({
 
   return (
     <View style={styles.container}>
+      {/* Chat scroll */}
+      <ScrollView
+        ref={scrollRef}
+        keyboardShouldPersistTaps="handled"
+        style={styles.chatScroll}
+        contentContainerStyle={styles.chatContent}
+        showsVerticalScrollIndicator={false}
+      >
       {/* NPC header */}
       <View style={styles.header}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarEmoji}>
-            {avatarEmojiFor(npcRole, setting)}
-          </Text>
+        <View style={styles.avatar} accessibilityElementsHidden>
+          <Ionicons name="chatbubbles-outline" size={22} color={practice.lagoon} />
         </View>
         <View style={styles.headerText}>
-          <Text style={styles.npcName} numberOfLines={1}>
+          <Text style={styles.npcName} accessibilityRole="header">
             {npcName}
           </Text>
-          <Text style={styles.npcSubtitle} numberOfLines={1}>
+          <Text style={styles.npcSubtitle}>
             {npcRole} · {setting}
           </Text>
         </View>
@@ -1149,14 +1126,6 @@ export function RoleplayChat({
         </Pressable>
       </View>
 
-      {/* Chat scroll */}
-      <ScrollView
-        ref={scrollRef}
-        keyboardShouldPersistTaps="handled"
-        style={styles.chatScroll}
-        contentContainerStyle={styles.chatContent}
-        showsVerticalScrollIndicator={false}
-      >
         <View style={styles.sessionContractCard}>
           <View style={styles.contractHeader}>
             <Text style={styles.contractEyebrow}>{t("roleplay.task")}</Text>
@@ -1176,7 +1145,7 @@ export function RoleplayChat({
         </View>
 
         {shown.map((msg, i) => (
-          <ChatBubble key={i} message={msg} npcRole={npcRole} setting={setting} />
+          <ChatBubble recording={recording} key={i} message={msg} npcRole={npcRole} setting={setting} />
         ))}
 
         {finished && (
@@ -1221,7 +1190,7 @@ export function RoleplayChat({
 
           {awaitingUserInput && retryTurnIdx === turnIdx && (
             <View style={styles.retryBox} testID="roleplay-repair" accessibilityLiveRegion="polite">
-              <Text style={styles.retryTitle}>{t(original ? "roleplay.repair" : "roleplay.retry_title")}</Text>
+              <Text accessibilityRole="header" style={styles.retryTitle}>{t(original ? "roleplay.repair" : "roleplay.retry_title")}</Text>
               {!hardMode && extractExampleFromTurn(currentTurn) ? (
                 <Text style={styles.retryExample}>
                   {t("roleplay.example", {
@@ -1233,7 +1202,7 @@ export function RoleplayChat({
           )}
 
           {original && !recording && (
-            <Pressable onPress={keepOriginal} style={styles.inputModeToggle} accessibilityRole="button"
+            <Pressable onPress={keepOriginal} style={styles.keep} accessibilityRole="button"
               accessibilityLabel={t("roleplay.keep_answer")}>
               <Text style={styles.inputModeToggleText}>{t("roleplay.keep_answer")}</Text>
             </Pressable>
@@ -1270,7 +1239,7 @@ export function RoleplayChat({
       {!finished ? (
         <ScrollView style={styles.composer} keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.inputBar}>
-          {voiceError && (
+          {voiceError && (!input.trim() || hardMode) && (
             <Text testID="roleplay-message" style={styles.voiceErrorText} accessibilityLiveRegion="assertive">
               {voiceError}
             </Text>
@@ -1462,9 +1431,7 @@ export function RoleplayChat({
                   accessibilityRole="button"
                   accessibilityLabel={t("roleplay.send")}
                 >
-                  {/* Right-pointing triangle drawn from borders — crisper than
-                      a unicode glyph and adapts to any font. */}
-                  <View style={styles.sendIcon} />
+                  <Ionicons name="arrow-up" size={23} color={tokens.text.onPrimary} />
                 </Pressable>
               </View>
               {sttAvailable && (
@@ -1503,7 +1470,7 @@ export function RoleplayChat({
         </ScrollView>
       ) : (
         <View style={styles.finishBar}>
-          <Button testID="roleplay-finalize" label={`${t("common.continue")} →`} onPress={finalize} />
+          <Button practiceStyle testID="roleplay-finalize" label={`${t("common.continue")} →`} onPress={finalize} />
         </View>
       )}
     </View>
@@ -1511,11 +1478,13 @@ export function RoleplayChat({
 }
 
 function ChatBubble({
+  recording,
   message,
   npcRole,
   setting,
 }: {
   message: ChatMessage;
+  recording: boolean;
   npcRole?: string;
   setting?: string;
 }) {
@@ -1530,6 +1499,8 @@ function ChatBubble({
       ]}
     >
       <Pressable
+        disabled={recording}
+        accessibilityState={{ disabled: recording }}
         // 2026-05-23 — Audio audit fix: NPC bubble'ında speaker icon tap'lendiğinde
         // doğru voice route'lensin (vc_match, vc_friend, vc_doctor). User
         // bubble'ında default English voice yeterli.
@@ -1555,8 +1526,10 @@ function ChatBubble({
             isUser ? bubbleStyles.textUser : bubbleStyles.textNpc,
           ]}
         >
-          {message.message} 🔊
+          {message.message}
         </Text>
+        {!recording && <Ionicons name="volume-medium-outline" size={18}
+          color={isUser ? tokens.text.onPrimary : practice.lagoon} accessibilityElementsHidden />}
       </Pressable>
 
       {/* Inline mistake hint — 2026-05-20 switch-trigger #2.
@@ -1618,68 +1591,22 @@ function ChatBubble({
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: tokens.border.light,
-  },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: tokens.brand.secondary,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 2,
-    borderColor: tokens.brand.tertiary, // BLUE ring
-  },
-  avatarEmoji: {
-    fontSize: 22,
-    color: tokens.text.onSecondary,
-  },
+  header: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
+  avatar: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: tokens.brand.tertiarySoft },
+
   headerText: { flex: 1 },
-  npcName: {
-    fontSize: 16,
-    fontWeight: tokens.weight.bold,
-    color: tokens.text.primary,
-  },
-  npcSubtitle: {
-    fontSize: 12,
-    color: tokens.text.secondary,
-  },
+  npcName: { ...practice.title },
+  npcSubtitle: { ...practice.note },
   onlineDot: {
     width: 10,
     height: 10,
     borderRadius: 5,
     backgroundColor: tokens.brand.tertiary, // BLUE online indicator
   },
-  muteBtn: {
-    // Small circular button at the top-right of the header. Cyan when audio
-    // is on (matches the "online" / brand accent), neutral gray when muted.
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: tokens.brand.tertiarySoft,
-    borderWidth: 1,
-    borderColor: tokens.brand.tertiary,
-    alignItems: "center",
-    justifyContent: "center",
-    marginLeft: 8,
-  },
-  muteBtnOff: {
-    // Drop the cyan accent so the muted state is visually distinct without
-    // needing to read the icon.
-    backgroundColor: tokens.bg.surfaceContainerHigh,
-    borderColor: tokens.border.outlineVariant,
-  },
+  muteBtn: { width: 44, height: 44, justifyContent: "center", alignItems: "center", backgroundColor: practice.paper, borderRadius: 22 },
+  muteBtnOff: { backgroundColor: tokens.bg.surfaceContainerHigh },
   chatScroll: { flex: 1 },
-  chatContent: {
-    paddingVertical: 16,
-    gap: 10,
-  },
+  chatContent: { paddingVertical: 12, gap: 12 },
   contextBubble: {
     alignSelf: "center",
     backgroundColor: tokens.bg.surfaceContainerHigh,
@@ -1693,70 +1620,16 @@ const styles = StyleSheet.create({
     color: tokens.text.secondary,
     fontWeight: tokens.weight.semibold,
   },
-  sessionContractCard: {
-    alignSelf: "stretch",
-    padding: 14,
-    borderRadius: tokens.radius.lg,
-    backgroundColor: tokens.bg.surfaceContainer,
-    borderWidth: 1,
-    borderColor: tokens.border.outlineVariant,
-    gap: 10,
-    marginBottom: 6,
-  },
-  contractHeader: {
-    flexWrap: "wrap",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-  },
-  contractEyebrow: {
-    fontSize: 10,
-    color: tokens.brand.tertiary,
-    fontWeight: tokens.weight.extrabold,
-    letterSpacing: 1.2,
-  },
-  contractMeta: {
-    fontSize: 11,
-    color: tokens.text.tertiary,
-    fontWeight: tokens.weight.semibold,
-  },
-  contractGoal: {
-    fontSize: 14,
-    color: tokens.text.primary,
-    fontWeight: tokens.weight.bold,
-    lineHeight: 20,
-  },
-  contractSupport: {
-    fontSize: 12,
-    color: tokens.text.secondary,
-    lineHeight: 17,
-    fontWeight: tokens.weight.semibold,
-  },
+  sessionContractCard: { gap: 6, paddingBottom: 16, ...practice.separator },
+  contractHeader: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 6 },
+  contractEyebrow: { fontSize: 14, fontWeight: "600", color: practice.lagoon },
+  contractMeta: { ...practice.note },
+  contractGoal: { ...practice.body },
+  contractSupport: { ...practice.note },
   composer: { flexGrow: 0, flexShrink: 1, maxHeight: "52%" },
-  inputBar: {
-    paddingTop: 8,
-    paddingBottom: 8,
-    borderTopWidth: 1,
-    borderTopColor: tokens.border.light,
-    gap: 6,
-  },
-  turnGoalStrip: {
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: tokens.radius.base,
-    backgroundColor: tokens.bg.surfaceContainer,
-    borderWidth: 1,
-    borderColor: tokens.border.light,
-    gap: 3,
-  },
-  turnGoalStep: {
-    fontSize: 10,
-    color: tokens.brand.tertiary,
-    fontWeight: tokens.weight.extrabold,
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
-  },
+  inputBar: { paddingTop: 10, paddingBottom: 4, gap: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.border.light },
+  turnGoalStrip: { alignSelf: "center", paddingVertical: 2 },
+  turnGoalStep: { ...practice.note, fontWeight: "500" },
   turnGoalText: {
     fontSize: 13,
     color: tokens.text.primary,
@@ -1778,26 +1651,10 @@ const styles = StyleSheet.create({
     shadowOpacity: 0,
     shadowRadius: 8,
   },
-  retryBox: {
-    backgroundColor: tokens.semantic.warningContainer,
-    borderWidth: 1,
-    borderColor: tokens.semantic.warning,
-    borderRadius: tokens.radius.base,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 3,
-    marginBottom: 4,
-  },
-  retryTitle: {
-    color: tokens.text.primary,
-    fontSize: 13,
-    fontWeight: tokens.weight.bold,
-  },
-  retryExample: {
-    color: tokens.text.primary,
-    fontSize: 16,
-    lineHeight: 22,
-  },
+  keep: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center", paddingHorizontal: 6 },
+  retryBox: { padding: 15, gap: 8, backgroundColor: tokens.brand.tertiarySoft, borderRadius: 16 },
+  retryTitle: { ...practice.title },
+  retryExample: { ...practice.body },
   // 2026-05-23 Faz 3: forceShowHint state'inde gösterilen küçük eyebrow.
   // "Sıkıştın mı? İpucu açıldı:" — pedagojik nudge, user'a hint'in NEDEN
   // açıldığını söyler (otomatik mid-scene rescue).
@@ -1906,60 +1763,17 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
     gap: 8,
   },
-  input: {
-    flex: 1,
-    backgroundColor: tokens.bg.surfaceContainer,
-    borderWidth: 1,
-    borderColor: tokens.border.light,
-    borderRadius: tokens.radius.full,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    fontSize: 15,
-    color: tokens.text.primary,
-    maxHeight: 100,
-  },
-  sendBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: tokens.brand.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  input: { flex: 1, minHeight: 46, borderRadius: 16, paddingVertical: 11, paddingHorizontal: 14, backgroundColor: practice.paper, ...practice.body },
+  sendBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: practice.ink, justifyContent: "center", alignItems: "center" },
   sendBtnDisabled: {
     opacity: 0.4,
   },
-  sendIcon: {
-    width: 0,
-    height: 0,
-    borderTopWidth: 7,
-    borderBottomWidth: 7,
-    borderLeftWidth: 11,
-    borderTopColor: "transparent",
-    borderBottomColor: "transparent",
-    borderLeftColor: tokens.text.onPrimary,
-    // Nudge to optical center — pure right-triangle looks slightly left-heavy.
-    marginLeft: 3,
-  },
+
   // 2026-05-21 — voice input UI. Big tap target replaces the keyboard +
   // send-button pair. Recording state flips colors so the user has clear
   // visual feedback that the mic is hot.
-  voiceBar: {
-    alignItems: "center",
-    paddingVertical: 8,
-    gap: 12,
-  },
-  micBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 12,
-    paddingVertical: 18,
-    paddingHorizontal: 32,
-    borderRadius: tokens.radius.full,
-    backgroundColor: tokens.brand.primary,
-    width: "100%", minHeight: 54,
-  },
+  voiceBar: { gap: 4 },
+  micBtn: { ...practice.action },
   micBtnRecording: { backgroundColor: tokens.semantic.error },
   micBtnDisabled: {
     opacity: 0.4,
@@ -1967,13 +1781,7 @@ const styles = StyleSheet.create({
   micEmoji: {
     fontSize: 22,
   },
-  micLabel: {
-    flexShrink: 1, textAlign: "center",
-    fontSize: 16,
-    fontWeight: tokens.weight.extrabold,
-    color: tokens.text.onPrimary,
-    letterSpacing: 0.4,
-  },
+  micLabel: { ...practice.actionLabel },
   // Interim transcript ghost — shows what STT is hearing in real time so
   // the user can see if it picked them up before final commit.
   interimBox: {
@@ -1991,12 +1799,7 @@ const styles = StyleSheet.create({
     fontStyle: "italic",
     textAlign: "center",
   },
-  voiceErrorText: {
-    color: tokens.semantic.error,
-    fontSize: 12,
-    lineHeight: 17,
-    textAlign: "center",
-  },
+  voiceErrorText: { ...practice.note, paddingBottom: 6 },
   // Small pill below the input row to swap voice ↔ text. Low visual
   // weight so it doesn't compete with the primary action.
   inputModeToggle: {
@@ -2006,12 +1809,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     marginTop: 4,
   },
-  inputModeToggleText: {
-    fontSize: 15,
-    fontWeight: tokens.weight.semibold,
-    color: tokens.text.tertiary,
-    letterSpacing: 0.3,
-  },
+  inputModeToggleText: { fontSize: 16, fontWeight: "500", color: practice.lagoon, textAlign: "center" },
   finishBar: {
     paddingTop: 12,
     paddingBottom: 8,
@@ -2118,21 +1916,8 @@ const styles = StyleSheet.create({
     fontWeight: tokens.weight.black,
     fontSize: 13,
   },
-  finalScore: {
-    alignSelf: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: tokens.brand.tertiarySoft,
-    borderRadius: tokens.radius.base,
-    borderWidth: 1,
-    borderColor: tokens.brand.tertiary,
-    marginTop: 8,
-  },
-  finalScoreText: {
-    color: tokens.brand.tertiary,
-    fontWeight: tokens.weight.bold,
-    fontSize: 14,
-  },
+  finalScore: { alignSelf: "center", paddingVertical: 10 },
+  finalScoreText: { ...practice.title, color: practice.lagoon },
 });
 
 const bubbleStyles = StyleSheet.create({
@@ -2148,26 +1933,11 @@ const bubbleStyles = StyleSheet.create({
     alignSelf: "flex-end",
     alignItems: "flex-end",
   },
-  bubble: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 20,
-  },
-  bubbleNpc: {
-    backgroundColor: tokens.brand.secondary, // BLACK npc bubble
-    borderBottomLeftRadius: 4,
-  },
-  bubbleUser: {
-    backgroundColor: tokens.brand.primary, // YELLOW user bubble
-    borderBottomRightRadius: 4,
-  },
-  text: {
-    fontSize: 15,
-    lineHeight: 21,
-  },
-  textNpc: {
-    color: tokens.text.onSecondary,
-  },
+  bubble: { minHeight: 46, alignItems: "center", flexDirection: "row", gap: 8, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 19 },
+  bubbleNpc: { backgroundColor: practice.paper, borderBottomLeftRadius: 5 },
+  bubbleUser: { backgroundColor: practice.ink, borderBottomRightRadius: 5 },
+  text: { fontSize: 17, flexShrink: 1 },
+  textNpc: { color: practice.ink },
   textUser: {
     color: tokens.text.onPrimary,
   },

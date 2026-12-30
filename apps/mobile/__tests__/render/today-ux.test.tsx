@@ -117,9 +117,13 @@ it("uses full-width expandable tools at narrow width and large text", async () =
   await flush(10);
   const tile = byLabel(screen, t("today.vocab_review"))[0]!;
   const style = StyleSheet.flatten(tile.props.style({ pressed: false }));
-  expect(style.flexBasis).toBe("100%");
+  expect(style.alignSelf).toBe("stretch");
   expect(style.aspectRatio).toBeUndefined();
-  expect(style.minHeight).toBeGreaterThanOrEqual(120);
+  expect(style.minHeight).toBeGreaterThanOrEqual(44);
+  expect(style.flexDirection).toBe("row");
+  expect(style.height).toBeUndefined();
+  expect(screen.root.findAll(n => n.props.testID === "today-cover")).toHaveLength(0);
+  expect(screen.root.findAll(n => n.props.testID === "practice-list").length).toBeGreaterThan(0);
   await press(screen, t("today.vocab_review"));
   expect(mockPush).toHaveBeenCalledWith("/review");
 });

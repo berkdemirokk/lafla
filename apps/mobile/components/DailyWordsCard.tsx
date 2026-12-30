@@ -1,3 +1,4 @@
+import { practice } from "../theme/practice";
 // Today screen entry point for the daily 10 words.
 
 import { useCallback, useState } from "react";
@@ -108,45 +109,12 @@ export function DailyWordsCard() {
 }
 
 const styles = StyleSheet.create({
-  card: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    paddingVertical: 16,
-    paddingHorizontal: 16,
-    borderRadius: tokens.radius.lg,
-    borderWidth: 1,
-    borderColor: tokens.border.outlineVariant,
-    backgroundColor: tokens.bg.surfaceContainer,
-  },
-  cardDone: {
-    borderColor: tokens.brand.tertiary,
-    backgroundColor: tokens.brand.tertiarySoft,
-  },
-  iconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: tokens.brand.primarySoft,
-  },
+  card: { flexDirection: "row", alignItems: "center", minHeight: 52, paddingHorizontal: 16, gap: 12, paddingVertical: 12, ...practice.separator },
+  cardDone: { backgroundColor: tokens.brand.tertiarySoft },
+  iconWrap: { width: 22, alignItems: "center" },
   text: { flex: 1, gap: 2 },
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: tokens.weight.extrabold,
-    color: tokens.text.tertiary,
-    letterSpacing: 1.2,
-  },
-  title: {
-    fontSize: 17,
-    fontWeight: tokens.weight.extrabold,
-    color: tokens.text.primary,
-    fontFamily: tokens.font.display,
-  },
-  sub: {
-    fontSize: 13,
-    color: tokens.text.secondary,
-  },
+  eyebrow: { fontSize: 12, color: tokens.text.secondary },
+  title: { ...practice.title },
+  sub: { ...practice.note },
   pressed: { opacity: 0.86, transform: [{ scale: 0.98 }] },
 });

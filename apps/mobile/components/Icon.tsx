@@ -37,6 +37,8 @@ interface GlyphDef {
 const GLYPHS: Record<string, GlyphDef> = {
   // ─── Brand / app-domain
   streak: { lib: "mc", glyph: "fire" },
+  headphones: { lib: "ion", glyph: "headset-outline" },
+  journal: { lib: "ion", glyph: "journal-outline" },
   vocab: { lib: "ion", glyph: "book-outline" },
   history: { lib: "ion", glyph: "time-outline" },
   certificate: { lib: "ion", glyph: "ribbon-outline" },

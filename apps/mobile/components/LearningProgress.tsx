@@ -1,3 +1,4 @@
+import { practice } from "../theme/practice";
 import { StyleSheet, Text, View } from "react-native";
 import { tokens } from "../theme";
 
@@ -24,8 +25,8 @@ export function LearningProgress({ label, detail, current, total }: {
 const styles = StyleSheet.create({
   progress: { gap: 8, alignSelf: "stretch" },
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 6 },
-  label: { fontSize: 14, fontWeight: tokens.weight.bold, color: tokens.text.primary, flexShrink: 1 },
+  label: { fontSize: 14, fontWeight: tokens.weight.semibold, color: tokens.text.primary, flexShrink: 1 },
   detail: { fontSize: 13, fontWeight: tokens.weight.semibold, color: tokens.text.secondary, flexShrink: 1 },
-  track: { height: 6, backgroundColor: tokens.bg.surfaceContainerHighest, borderRadius: 3, overflow: "hidden" },
-  fill: { height: "100%", backgroundColor: tokens.brand.tertiary, borderRadius: 3 },
+  track: { height: 4, backgroundColor: tokens.bg.surfaceContainerHighest, borderRadius: 3, overflow: "hidden" },
+  fill: { height: "100%", backgroundColor: practice.lagoon, borderRadius: 3 },
 });

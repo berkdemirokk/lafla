@@ -1,3 +1,4 @@
+import { practice } from "../theme/practice";
 // Lafla design system — pill button (Stitch Cool)
 // Primary: neon yellow bg + near-black text, fully rounded pill.
 // Optional "stacked" 3D shadow effect for hero CTAs.
@@ -20,6 +21,7 @@ interface Props {
   loading?: boolean;
   /** Adds a "stacked" 3D shadow effect — for hero CTAs (lesson complete, BAŞLA). */
   stacked?: boolean;
+  practiceStyle?: boolean;
   /** Optional VoiceOver/TalkBack hint describing what happens on press. */
   accessibilityHint?: string;
   testID?: string;
@@ -32,6 +34,7 @@ export function Button({
   disabled,
   loading,
   stacked,
+  practiceStyle = false,
   accessibilityHint,
   testID,
 }: Props) {
@@ -56,6 +59,7 @@ export function Button({
         style={[
           styles.btn,
           isPrimary && styles.btnPrimary,
+          practiceStyle && practice.action,
           variant === "secondary" && styles.btnSecondary,
           isGhost && styles.btnGhost,
           pressed && stacked && styles.btnPressedStacked,
@@ -86,6 +90,7 @@ export function Button({
             style={[
               styles.label,
               isPrimary && styles.labelPrimary,
+              practiceStyle && practice.actionLabel,
               variant === "secondary" && styles.labelSecondary,
               isGhost && styles.labelGhost,
               isDisabled && styles.labelDisabled,

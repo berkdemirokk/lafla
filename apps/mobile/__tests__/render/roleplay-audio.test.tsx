@@ -187,3 +187,11 @@ it("ignores a duplicate final and cancels the next queued prompt before recordin
   expect(done).toHaveBeenCalledTimes(1);
   expect(done.mock.calls[0][0].user_responses).toEqual(["Everything is great thanks", "Could we get more bread please"]);
 });
+
+it("makes prompt replay unavailable to VoiceOver while recording", async () => {
+  const r = await open();
+  await press(r, t("roleplay.voice.start_label"));
+  const replay = byLabel(r, /what would you like\?/i)[0]!;
+  expect(replay.props.accessibilityState?.disabled).toBe(true);
+  expect(replay.props.disabled).toBe(true);
+});
