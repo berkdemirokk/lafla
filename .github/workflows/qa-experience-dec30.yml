@@ -1,0 +1,207 @@
+name: Lafla experience — offline simulator proof
+on:
+  push:
+    branches:
+      - qa/lafla-108-proof-1230
+permissions:
+  contents: read
+concurrency:
+  group: lafla-experience-offline-qa
+  cancel-in-progress: false
+jobs:
+  screenshots:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/qa/lafla-108-proof-1230' && github.event_name == 'push'
+    runs-on: macos-26
+    timeout-minutes: 80
+    env:
+      EXPO_NO_DOTENV: "1"
+      EXPO_NO_TELEMETRY: "1"
+      EXPO_PUBLIC_SCREEN_TOUR: "true"
+      EXPO_PUBLIC_USE_TEST_ADS: "true"
+      EXPO_PUBLIC_SUPABASE_URL: ""
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ""
+      EXPO_PUBLIC_REVENUECAT_IOS_KEY: ""
+      EXPO_PUBLIC_POSTHOG_KEY: ""
+      EXPO_PUBLIC_SENTRY_DSN: ""
+      EXPO_PUBLIC_TTS_ENDPOINT: ""
+      MAESTRO_CLI_NO_ANALYTICS: "true"
+    steps:
+      - name: Checkout isolated QA source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify pinned parent and isolated workflow-only changes
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "3788c6072f7d996634182d5a8d5551cc7119a747"
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/qa-experience-dec30.yml tools/qa-experience/prepare-offline.py tools/qa-experience/screens.yaml tools/qa-experience/large.yaml tools/qa-experience/collect.py tools/qa-experience/test_collector.py | sort)"
+          test "${{ github.event.repository.private }}" = "false"
+          if test -d /Applications/Xcode_26.6.app/Contents/Developer; then
+            echo "DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer" >> "$GITHUB_ENV"
+          fi
+          python3 tools/qa-experience/test_collector.py
+          python3 tools/qa-experience/prepare-offline.py
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.0.0
+          run_install: false
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Verify no production config or ads and purchases native dependency
+        working-directory: apps/mobile
+        run: |
+          set -euo pipefail
+          pnpm exec expo config --type public --json > "$RUNNER_TEMP/lafla-qa-public.json"
+          ../../node_modules/.bin/expo-modules-autolinking react-native-config --platform ios --json > "$RUNNER_TEMP/lafla-qa-native.json"
+          node - "$RUNNER_TEMP/lafla-qa-public.json" "$RUNNER_TEMP/lafla-qa-native.json" <<'JS'
+          const fs = require("fs");
+          const config = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+          const native = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
+          if(config.ios.bundleIdentifier !== "com.lafla.qaexperience") throw Error("wrong bundle");
+          for(const key of ["supabaseUrl","supabaseAnonKey","sentryDsn","posthogKey","ttsEndpoint","revenuecatIosKey"])
+            if(config.extra[key]) throw Error("unexpected production config: " + key);
+          for(const key of Object.keys(config.extra))
+            if(key.startsWith("admob") || key === "eas") throw Error("unexpected linked app identity " + key);
+          for(const name of ["react-native-google-mobile-ads", "react-native-purchases"])
+            if(native.dependencies[name]?.platforms?.ios) throw Error("native SDK unexpectedly linked: " + name);
+          console.log("Verified offline app configuration and native exclusions.");
+          JS
+          pnpm run typecheck
+      - name: Verify ARM runner and supported installed Xcode runtime
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          xcodebuild -version | grep '^Xcode 26'
+          xcodebuild -showsdks | grep iphonesimulator
+          xcrun simctl list devices available --json | jq -e '[.devices[] | .[] | select(.isAvailable and (.name | test("^iPhone (16|17) Pro Max$")))] | length > 0'
+      - name: Generate iOS project
+        working-directory: apps/mobile
+        run: pnpm exec expo prebuild --platform ios --clean --no-install
+      - name: Install CocoaPods
+        working-directory: apps/mobile/ios
+        run: pod install
+      - name: Verify excluded SDK pods
+        run: |
+          set -euo pipefail
+          if grep -Ei '(Google-Mobile-Ads-SDK|GoogleMobileAds|RevenueCat|RNPurchases|PurchasesHybridCommon|RNGoogleMobileAds)' apps/mobile/ios/Podfile.lock; then
+            echo "Unexpected ads or billing pod"
+            exit 1
+          fi
+      - name: Build unsigned release simulator app
+        working-directory: apps/mobile
+        run: |
+          xcodebuild \
+            -workspace ios/Lafla.xcworkspace \
+            -scheme Lafla \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -derivedDataPath "$RUNNER_TEMP/lafla-derived" \
+            -destination 'generic/platform=iOS Simulator' \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            -quiet
+      - name: Boot iOS Simulator and install QA-only bundle
+        run: |
+          set -euo pipefail
+          DEVICE_ID=$(xcrun simctl list devices available --json | jq -r '[.devices[] | .[] | select(.isAvailable and (.name | test("^iPhone (16|17) Pro Max$")))] | last | .udid')
+          test -n "$DEVICE_ID"
+          test "$DEVICE_ID" != "null"
+          echo "IOS_SIMULATOR_UDID=$DEVICE_ID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE_ID"
+          xcrun simctl bootstatus "$DEVICE_ID" -b
+          APP_PATH=$(find "$RUNNER_TEMP/lafla-derived/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' | head -n 1)
+          test -n "$APP_PATH"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP_PATH/Info.plist")" = "com.lafla.qaexperience"
+          if /usr/libexec/PlistBuddy -c 'Print GADApplicationIdentifier' "$APP_PATH/Info.plist" >/dev/null 2>&1; then
+            echo "Unexpected native advertising identifier"
+            exit 1
+          fi
+          xcrun simctl ui "$DEVICE_ID" appearance light
+          xcrun simctl status_bar "$DEVICE_ID" override --time "9:41" --batteryState charged --batteryLevel 100
+          xcrun simctl install "$DEVICE_ID" "$APP_PATH"
+      - name: Install pinned Maestro fixture test driver
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/maestro"
+          curl --fail --silent --show-error --location --retry 2 \
+            'https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.14.0/maestro.zip' \
+            -o "$RUNNER_TEMP/maestro.zip"
+          echo '8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500  maestro.zip' > "$RUNNER_TEMP/maestro.sha256"
+          (cd "$RUNNER_TEMP" && shasum -a 256 -c maestro.sha256)
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP/maestro"
+          MAESTRO_BIN=$(find "$RUNNER_TEMP/maestro" -path '*/bin/maestro' -type f | head -1)
+          test -n "$MAESTRO_BIN"
+          chmod +x "$MAESTRO_BIN"
+          echo "$(dirname "$MAESTRO_BIN")" >> "$GITHUB_PATH"
+          java -version
+      - name: Run local synthetic screen tour
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: 300000
+        run: |
+          set -euo pipefail
+          maestro --version
+          mkdir -p "$RUNNER_TEMP/lafla-shots" "$RUNNER_TEMP/lafla-debug"
+          cd "$RUNNER_TEMP/lafla-shots"
+          maestro --device "$IOS_SIMULATOR_UDID" test \
+            --test-output-dir "$RUNNER_TEMP/lafla-shots" \
+            --debug-output "$RUNNER_TEMP/lafla-debug" \
+            "$GITHUB_WORKSPACE/tools/qa-experience/screens.yaml" < /dev/null
+      - name: Capture accessibility text size on the same simulator
+        continue-on-error: true
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: 300000
+        run: |
+          set -euo pipefail
+          xcrun simctl ui "$IOS_SIMULATOR_UDID" content_size accessibility-medium
+          mkdir -p "$RUNNER_TEMP/lafla-large"
+          cd "$RUNNER_TEMP/lafla-large"
+          maestro --device "$IOS_SIMULATOR_UDID" test \
+            --test-output-dir "$RUNNER_TEMP/lafla-large" \
+            --debug-output "$RUNNER_TEMP/lafla-large-debug" \
+            "$GITHUB_WORKSPACE/tools/qa-experience/large.yaml" < /dev/null
+      - name: Collect explicitly named captures recursively and reject duplicate hashes
+        if: ${{ always() && env.IOS_SIMULATOR_UDID != '' }}
+        run: |
+          set -euo pipefail
+          python3 tools/qa-experience/collect.py screens-out "$RUNNER_TEMP/lafla-shots" "$RUNNER_TEMP/lafla-large" "$GITHUB_WORKSPACE/tools/qa-experience"
+          for f in screens-out/*.png; do sips -g pixelWidth -g pixelHeight "$f" >> screens-out/dimensions.txt; done
+          (cd screens-out && shasum -a 256 -c SHA256SUMS.txt)
+      - name: Capture partial evidence or final state
+        if: ${{ always() && env.IOS_SIMULATOR_UDID != '' }}
+        continue-on-error: true
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/screens-out"
+          xcrun simctl io "$IOS_SIMULATOR_UDID" screenshot "$GITHUB_WORKSPACE/screens-out/zz-final-simulator-state.png"
+      - name: Write provenance
+        if: always()
+        run: |
+          mkdir -p screens-out
+          printf '%s\n' \
+            "Source candidate: 3788c6072f7d996634182d5a8d5551cc7119a747" \
+            "QA overlay commit: $GITHUB_SHA" \
+            "QA runtime: unsigned iOS simulator, synthetic guest, no production services, seeded local plan, inactive subscription, simulated STT denial, TTS disabled, typed answers. No physical mic test." \
+            "A partial artifact is not proof of the entire flow. See job result and screenshot names." \
+            > screens-out/PROVENANCE.txt
+          xcodebuild -version >> screens-out/PROVENANCE.txt || true
+          xcrun simctl list devices booted >> screens-out/PROVENANCE.txt || true
+          uname -m >> screens-out/PROVENANCE.txt
+          echo "10-large-text, if present, was requested at accessibility-medium. 01 to 09 are the required flow." >> screens-out/PROVENANCE.txt
+          git diff --name-only >> screens-out/PROVENANCE.txt
+      - name: Upload synthetic screenshots and provenance only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lafla-offline-experience-screens
+          path: |
+            screens-out/*.png
+            screens-out/PROVENANCE.txt
+            screens-out/SHA256SUMS.txt
+            screens-out/dimensions.txt
+          if-no-files-found: warn
+          retention-days: 7
