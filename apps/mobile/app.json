@@ -88,8 +88,8 @@
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "Telaffuzunu değerlendirmek ve sahnede sesle cevap verebilmek için mikrofon erişimi gerekli.",
-          "speechRecognitionPermission": "Söylediğin İngilizce cümleleri anlamak için konuşma tanıma kullanılır."
+          "microphonePermission": "Sesli yanıtlar ve günlük kayıtları için mikrofonu kullanırız. Telaffuz puanlamasını seçersen kısa ses örneğin Microsoft Azure Speech’e gönderilir.",
+          "speechRecognitionPermission": "Sesli yanıtlarını ve analiz etmeyi seçtiğin günlük kayıtlarını yazıya çevirmek için iOS sesini Apple sunucularına gönderebilir."
         }
       ],
       "expo-apple-authentication",

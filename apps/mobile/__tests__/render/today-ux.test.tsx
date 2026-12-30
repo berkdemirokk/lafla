@@ -50,6 +50,7 @@ jest.mock("../../lib/scene-counts", () => ({ SCENE_COUNT_DISPLAY: "971" }));
 jest.mock("../../lib/notifications", () => ({ recordActive: async () => {} }));
 jest.mock("../../lib/notify-opt-in", () => ({ getTodayNotifyOptInRoute: async () => null }));
 jest.mock("../../lib/iap", () => ({ isPremium: async () => false }));
+jest.mock("../../lib/free-tier", () => ({ getRemainingToday: jest.fn(async () => Infinity) }));
 jest.mock("../../lib/rewarded", () => ({ isRewardedPremiumActive: async () => false, getRewardedExpiresAt: async () => null }));
 jest.mock("../../lib/ads", () => ({ showRewardedAd: jest.fn() }));
 jest.mock("../../lib/mistake-dna", () => ({ getMistakeDNA: async () => null }));
@@ -134,4 +135,17 @@ it("surfaces real plan completion before the next scene and leaves secondary pra
   expect(hasLabel(screen, t("today.start_scene", { scene: "İkinci sahne" }))).toBe(true);
   await press(screen, t("today.open_mistake_coach"));
   expect(mockPush).toHaveBeenCalledWith("/mistake-coach");
+});
+
+it("shows the actual remaining free allowance and never invents a quota for unknown access", async () => {
+  const remaining = require("../../lib/free-tier").getRemainingToday as jest.Mock;
+  remaining.mockResolvedValueOnce(2);
+  const r = mounted = await render(<Today />);
+  await flush(10);
+  expect(hasText(r, "Bugün 2 ücretsiz sahnen kaldı")).toBe(true);
+  await act(async () => r.unmount());
+  remaining.mockResolvedValueOnce(Infinity);
+  mounted = await render(<Today />);
+  await flush(10);
+  expect(hasText(mounted, /ücretsiz sahne/)).toBe(false);
 });

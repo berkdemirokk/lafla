@@ -57,7 +57,7 @@
       <p>Veri sorumlusu: <strong>Lafla, berkkdemirok@gmail.com</strong></p>
 
       <h2>1. Topladığımız Veriler</h2>
-      <p>Lafla'yı kayıt olmadan kullanabilirsiniz. Bu durumda yalnızca cihazınızda yerel olarak veri saklanır. Hesap oluşturmayı tercih ederseniz aşağıdaki veriler işlenir:</p>
+      <p>Lafla'yı kayıt olmadan kullanabilirsiniz. İşlenen veriler, kullandığınız özelliklere ve hesap açıp açmadığınıza göre değişir.</p>
       <h3>Hesap Bilgileri</h3>
       <ul>
         <li>E-posta adresi (yalnızca e-posta veya Apple ile Giriş kullanılırsa)</li>
@@ -69,7 +69,7 @@
         <li>Ders ilerlemeniz, tamamlanan üniteler</li>
         <li>Pratik dakikası ve aktif gün serisi bilgileri</li>
         <li>Soru ve egzersizlere verdiğiniz cevaplar, doğru/yanlış kayıtları, geçen süre</li>
-        <li>Yerel olarak cihazınızda saklanan sesli günlük kayıtları (Voice Journal — asla sunucuya gönderilmez)</li>
+        <li>Sesli günlük dosyaları cihazınızda saklanır. iOS’ta sesli yanıt verdiğinizde veya bir günlük kaydını analiz etmeyi seçtiğinizde, konuşma tanıma izninizle sesiniz yazıya çevrilmek üzere Apple sunucularına gönderilebilir. Bu özellikler misafir kullanımında da geçerlidir.</li>
         <li>Telaffuz değerlendirmesini başlattığınızda, söylediğiniz kısa ses örneği puanlama için Microsoft Azure Speech'e iletilir; puanlama sonrasında ses dosyası Lafla tarafından saklanmaz.</li>
       </ul>
       <h3>Teknik Veriler</h3>
@@ -121,6 +121,7 @@
           <tr><td>Google AdMob</td><td>Ücretsiz kullanıcıya banner/interstitial/ödüllü reklam</td><td>ABD/Global</td></tr>
           <tr><td>Sentry</td><td>Çökme raporlama</td><td>ABD/AB</td></tr>
           <tr><td>PostHog</td><td>Birinci taraf ürün analitiği</td><td>AB</td></tr>
+          <tr><td>Apple Speech</td><td>Sesli yanıtlar ve isteğe bağlı günlük analizi</td><td>Apple tarafından belirlenir</td></tr>
           <tr><td>Microsoft Azure Speech</td><td>İsteğe bağlı telaffuz puanlama</td><td>Yapılandırılmış Azure bölgesi</td></tr>
         </tbody>
       </table>
@@ -144,7 +145,7 @@
         <li><strong>Hesap silme sonrası:</strong> Uygulama içi "Hesabımı sil" akışıyla silinen veriler <strong>anında</strong> kaldırılır</li>
         <li><strong>Yasal saklama yükümlülükleri:</strong> Fatura ve ödeme kayıtları, vergi mevzuatı gereği 10 yıl saklanabilir</li>
         <li><strong>Çökme raporları:</strong> 30 gün sonra otomatik olarak silinir</li>
-        <li><strong>Voice Journal kayıtları:</strong> Yalnızca cihazınızın yerel depolamasında bulunur; hesap silindiğinde de cihazdan silinir.</li>
+        <li><strong>Voice Journal kayıtları:</strong> Dosyalar cihazınızda saklanır ve hesap silindiğinde cihazdan silinir. İsteğe bağlı analiz sırasında yukarıda açıklanan konuşma tanıma işlemi uygulanır.</li>
       </ul>
 
       <h2>7. Haklarınız</h2>
@@ -192,7 +193,7 @@
       <p>Data controller: <strong>Lafla, berkkdemirok@gmail.com</strong></p>
 
       <h2>1. Data We Collect</h2>
-      <p>You can use Lafla without registering. In that case, data is stored only locally on your device. If you choose to create an account, the following data is processed:</p>
+      <p>You can use Lafla without registering. Data processing depends on the features you use and whether you sign up.</p>
       <h3>Account Information</h3>
       <ul>
         <li>Email address (only if email or Sign in with Apple is used)</li>
@@ -204,7 +205,7 @@
         <li>Lesson progress and completed units</li>
         <li>Practice minutes and active-day streak data</li>
         <li>Your answers to questions and exercises, correct/wrong records, time spent</li>
-        <li>Voice Journal recordings stored only on your local device (never uploaded)</li>
+        <li>Voice Journal files are stored on your device. With speech recognition permission, iOS may send audio to Apple servers to transcribe spoken answers or a journal recording you choose to analyze. This also applies to guests.</li>
         <li>When you start pronunciation assessment, the short voice sample is sent to Microsoft Azure Speech for scoring; Lafla does not retain the audio file after scoring.</li>
       </ul>
       <h3>Technical Data</h3>
@@ -248,6 +249,7 @@
           <tr><td>Google AdMob</td><td>Banner / interstitial / rewarded ads (free tier)</td><td>USA/Global</td></tr>
           <tr><td>Sentry</td><td>Crash reporting</td><td>USA/EU</td></tr>
           <tr><td>PostHog</td><td>First-party product analytics</td><td>EU</td></tr>
+          <tr><td>Apple Speech</td><td>Spoken answers and optional journal transcription</td><td>Determined by Apple</td></tr>
           <tr><td>Microsoft Azure Speech</td><td>Optional pronunciation scoring</td><td>Configured Azure region</td></tr>
         </tbody>
       </table>

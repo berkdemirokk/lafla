@@ -3,6 +3,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
+  Keyboard,
   View,
   Text,
   TextInput,
@@ -146,14 +148,6 @@ interface ChatMessage {
 
 function extractExampleFromTurn(turn?: RoleplayTurn): string | null {
   return turn ? modelAnswersForTurn(turn)[0] ?? null : null;
-}
-
-function compactTurnGoal(turn?: RoleplayTurn): string | null {
-  const source = turn?.hint_tr ?? extractExampleFromTurn(turn);
-  if (!source) return null;
-  const cleaned = source.replace(/\s+/g, " ").trim();
-  if (cleaned.length <= 120) return cleaned;
-  return `${cleaned.slice(0, 117).trimEnd()}…`;
 }
 
 // Sanitize a display name for inline injection into NPC dialog. Strips
@@ -318,6 +312,9 @@ export function RoleplayChat({
   const hintTrackedTurnsRef = useRef(new Set<number>());
   const finalizedRef = useRef(false);
   const [finished, setFinished] = useState(false);
+  const [original, setOriginal] = useState<{
+    text: string; score: number; source: SubmissionSource; supported: boolean;
+  } | null>(null);
   const [retryTurnIdx, setRetryTurnIdx] = useState<number | null>(null);
   const [freeInputForTurn, setFreeInputForTurn] = useState(false);
   const [selectedReadyAnswer, setSelectedReadyAnswer] = useState<string | null>(
@@ -478,10 +475,6 @@ export function RoleplayChat({
       setSttChecked(true);
       if (!avail) {
         setInputMode("text");
-        // 2026-05-26 (P1-10 fix) — STT yokken stale "voice" preference'i
-        // sonraki açılışlarda toggle butonunu tıklatamaz halde gösteriyordu.
-        // Probe fail → preference text'e güncelle.
-        void AsyncStorage.setItem(K_INPUT_MODE, "text").catch(() => {});
         return;
       }
       try {
@@ -504,6 +497,7 @@ export function RoleplayChat({
   // Toggle between voice and text input. Persisted so each user only picks
   // once. When switching AWAY from voice while recording, stop the listener.
   const toggleInputMode = () => {
+    setVoiceError(null);
     setInputMode((prev) => {
       const next: InputMode = prev === "voice" ? "text" : "voice";
       AsyncStorage.setItem(K_INPUT_MODE, next).catch(() => {});
@@ -625,11 +619,11 @@ export function RoleplayChat({
   // Auto-scroll
   useEffect(() => {
     const t = setTimeout(
-      () => scrollRef.current?.scrollToEnd({ animated: true }),
+      () => scrollRef.current?.scrollToEnd({ animated: !reduceMotion }),
       80,
     );
     return () => clearTimeout(t);
-  }, [shown]);
+  }, [shown, reduceMotion]);
 
   const currentTurn = turns[turnIdx];
   const awaitingUserInput =
@@ -711,10 +705,6 @@ export function RoleplayChat({
         : [],
     [currentTurn, turns],
   );
-  const currentTurnGoal = useMemo(
-    () => compactTurnGoal(currentTurn),
-    [currentTurn],
-  );
   const turnProgressLabel = awaitingUserInput
     ? `${Math.min(currentUserTurnIndex + 1, totalUserTurns)}/${totalUserTurns}`
     : `${Math.min(currentUserTurnIndex, totalUserTurns)}/${totalUserTurns}`;
@@ -753,8 +743,7 @@ export function RoleplayChat({
     () =>
       turns
         .filter((turn) => turn.speaker === "user")
-        .map((turn) => modelAnswersForTurn(turn)[0])
-        .filter((answer): answer is string => Boolean(answer)),
+        .map((turn) => modelAnswersForTurn(turn)[0] ?? ""),
     [turns],
   );
 
@@ -803,16 +792,21 @@ export function RoleplayChat({
           submitUserTurnWith(finalText);
         }
       },
-      onError: () => {
+      onError: (error) => {
         if (sttAbortRef.current !== controller) return;
-        // Permission denied / not-available / mic error — fall back to text
-        // mode for THIS turn (preference stays voice unless user explicitly
-        // toggles). We avoid surfacing the raw error string; the empty
-        // interim + recording=false visually conveys "didn't catch that."
+        sttAbortRef.current = null;
         setRecording(false);
         setInterimText("");
-        setVoiceError(t("roleplay.voice.not_heard"));
-        sttAbortRef.current = null;
+        interimTextRef.current = "";
+        const denied = /permission denied|not-allowed/i.test(error.message);
+        const unavailable = /not available|audio session|audio-capture/i.test(error.message);
+        if (denied || unavailable) {
+          // Do not permanently overwrite the learner's preferred mode.
+          setInputMode("text");
+          setVoiceError(t(denied ? "roleplay.voice.permission" : "roleplay.voice.start_failed"));
+        } else {
+          setVoiceError(t("roleplay.voice.not_heard"));
+        }
         void trackEvent("roleplay_voice_failed", {
           scenario_id: seed ?? "unknown",
           reason: "recognition_error",
@@ -823,6 +817,7 @@ export function RoleplayChat({
       if (sttAbortRef.current !== controller) return;
       setRecording(false);
       setInterimText("");
+      setInputMode("text");
       setVoiceError(t("roleplay.voice.start_failed"));
       sttAbortRef.current = null;
       void trackEvent("roleplay_voice_failed", {
@@ -923,13 +918,14 @@ export function RoleplayChat({
     // 2026-05-21 — Hard mode: min response length 8 char. Kısa cevap
     // reject edilir, kullanıcıya "Hard mode'da daha uzun cevap" denir.
     if (hardMode && input.trim().length < 8) {
-      // Visual silent reject — input temizlenmez, kullanıcı uzatabilir.
-      // (Toast/alert ekleyebiliriz ileride; şu an minimal davranış.)
+      setVoiceError(t("roleplay.short_answer"));
       return;
     }
 
     if (submissionLockedRef.current) return;
     submissionLockedRef.current = true;
+    setVoiceError(null);
+    Keyboard.dismiss();
     cancelPendingNpcSpeech();
     stopTts();
 
@@ -1012,9 +1008,12 @@ export function RoleplayChat({
     // A correction only becomes learning when the user retrieves the phrase
     // again. Keep the first low response on the same turn and allow one
     // immediate repair attempt before the scripted conversation advances.
-    const shouldRetry = !pressureFree && evalResult.score < 80 && firstAttempt;
+    const canRepair = submissionSource !== "choice" && !!extractExampleFromTurn(currentTurn);
+    const shouldRetry = firstAttempt && evalResult.score < 80 && (!pressureFree || canRepair);
     if (shouldRetry) {
+      if (pressureFree) setOriginal({ text: input, score: evalResult.score, source: submissionSource, supported: supportedTurn });
       setRetryTurnIdx(turnIdx);
+      AccessibilityInfo.announceForAccessibility?.(t(pressureFree ? "roleplay.repair" : "roleplay.retry_title"));
       setInput("");
       recordUserText(input).catch(() => {});
       void trackEvent("roleplay_turn_retry_prompted", {
@@ -1028,15 +1027,30 @@ export function RoleplayChat({
       return;
     }
 
-    if (!firstAttempt || supportedTurn) setAssistedTurns((count) => count + 1);
+    completeTurn(input, evalResult.score, submissionSource, supportedTurn, !firstAttempt);
+  };
+
+  // Keeping a first attempt must not score, log or store that response twice.
+  const keepOriginal = () => {
+    if (!original || recording || sttAbortRef.current || submissionLockedRef.current) return;
+    submissionLockedRef.current = true;
+    Keyboard.dismiss();
+    completeTurn(original.text, original.score, original.source, original.supported, false, true);
+  };
+
+  const completeTurn = (
+    input: string, score: number, submissionSource: SubmissionSource,
+    supportedTurn: boolean, retried: boolean, kept = false,
+  ) => {
+    if (supportedTurn) setAssistedTurns((count) => count + 1);
     setUserResponses((previous) => [...previous, input]);
     setRetryTurnIdx(null);
-    setTurnScores((prev) => [...prev, evalResult.score]);
+    setTurnScores((prev) => [...prev, score]);
     void trackEvent("roleplay_turn_completed", {
       scenario_id: seed ?? "unknown",
       turn_index: turnIdx,
-      assessment: assessRoleplayScore(evalResult.score),
-      retried: retryTurnIdx === turnIdx,
+      assessment: assessRoleplayScore(score),
+      retried,
       input_mode: submissionSource,
       support_mode: turnSupportMode,
       support_used: supportedTurn,
@@ -1049,21 +1063,13 @@ export function RoleplayChat({
     const nextIdx = turnIdx + 1;
     const isLastTurn = nextIdx >= turns.length;
     if (!isLastTurn) {
-      const reaction = roleplayReaction(evalResult.score, input);
+      const reaction = roleplayReaction(score, input);
       if (reaction) setPendingReaction(reaction);
     }
 
-    // Fire-and-forget mistake capture. Only sub-80 turns are interesting —
-    // an exact-match (100) hit means the user already nailed the target
-    // pattern. Errors are swallowed so a tracker failure (storage quota,
-    // corrupt blob, etc.) never blocks the chat path. Snapshot the input
-    // before clearing state so the call isn't racing with `setInput("")`
-    // below.
-    if (evalResult.score < 80) {
-      const captured = input;
-      recordUserText(captured).catch(() => {});
-    }
-
+    if (score < 80 && !kept) recordUserText(input).catch(() => {});
+    setOriginal(null);
+    setVoiceError(null);
     setInput("");
 
     if (isLastTurn) {
@@ -1121,7 +1127,7 @@ export function RoleplayChat({
             {npcRole} · {setting}
           </Text>
         </View>
-        <View style={styles.onlineDot} />
+
         {/* TTS mute toggle. Gray-out when muted, cyan when active. We expose
             it as a Pressable so screen readers can toggle audio output even
             when there's no system-level media control. */}
@@ -1146,14 +1152,11 @@ export function RoleplayChat({
       {/* Chat scroll */}
       <ScrollView
         ref={scrollRef}
+        keyboardShouldPersistTaps="handled"
         style={styles.chatScroll}
         contentContainerStyle={styles.chatContent}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.contextBubble}>
-          <Text style={styles.contextText}>{scenarioDescription}</Text>
-        </View>
-
         <View style={styles.sessionContractCard}>
           <View style={styles.contractHeader}>
             <Text style={styles.contractEyebrow}>{t("roleplay.task")}</Text>
@@ -1183,38 +1186,15 @@ export function RoleplayChat({
             </Text>
           </View>
         )}
-      </ScrollView>
-
-      {/* Input or finalize */}
-      {!finished ? (
-        <View style={styles.inputBar}>
-          {/* Level adaptation badge — shows when the user's CEFR level
-              differs from the scene's anchor. Single-line, color-coded:
-                stretch → amber "+1 zorla seni" (loss-aversion: this is
-                          above your level, hint always on, take a swing)
-                review  → cyan "kolay tekrar" (this is below your level,
-                          hint hidden by default, build fluency reps)
-              Matched (delta 0) renders nothing — the default UI is
-              already calibrated to user level. */}
-          {awaitingUserInput && currentTurnGoal && (
-            <View style={styles.turnGoalStrip}>
-              <Text style={styles.turnGoalStep}>
-                {t("roleplay.turn", { progress: turnProgressLabel })}
-              </Text>
-              <Text style={styles.turnGoalText}>{currentTurnGoal}</Text>
-            </View>
-          )}
+        {awaitingUserInput && (
+          <View style={styles.turnGoalStrip}>
+            <Text style={styles.turnGoalStep}>{t("roleplay.turn", { progress: turnProgressLabel })}</Text>
+          </View>
+        )}
           {hardMode && (
             <View style={styles.hardModeBadge}>
               <Text style={styles.hardModeBadgeText}>
                 {t("roleplay.hard_badge")}
-              </Text>
-            </View>
-          )}
-          {pressureFree && (
-            <View style={styles.lowPressureBadge}>
-              <Text style={styles.lowPressureBadgeText}>
-                {t("roleplay.relaxed_badge")}
               </Text>
             </View>
           )}
@@ -1239,10 +1219,10 @@ export function RoleplayChat({
             </View>
           )}
 
-          {retryTurnIdx === turnIdx && (
-            <View style={styles.retryBox}>
-              <Text style={styles.retryTitle}>{t("roleplay.retry_title")}</Text>
-              {extractExampleFromTurn(currentTurn) ? (
+          {awaitingUserInput && retryTurnIdx === turnIdx && (
+            <View style={styles.retryBox} testID="roleplay-repair" accessibilityLiveRegion="polite">
+              <Text style={styles.retryTitle}>{t(original ? "roleplay.repair" : "roleplay.retry_title")}</Text>
+              {!hardMode && extractExampleFromTurn(currentTurn) ? (
                 <Text style={styles.retryExample}>
                   {t("roleplay.example", {
                     example: extractExampleFromTurn(currentTurn) ?? "",
@@ -1252,24 +1232,13 @@ export function RoleplayChat({
             </View>
           )}
 
-          {/* TR hint — visibility + DETAIL adapts to CEFR delta.
-              2026-05-23 — Audit feedback: roleplay daha gerçekçi seviye göre.
-              Eski binary "var/yok" logic değişti:
-              - stretch (user altı): FULL hint, büyük + colored bg (yardım net)
-              - matched: subtle hint (sadece non-free mode)
-              - review (user üstü): ASLA hint (kullanıcı kendisi düşünmeli)
-              - hardMode: ASLA hint (premium challenge)
-
-              Stretch'te hint görsel olarak daha PROMINENT — "yardım için
-              buradayım" hissi; review'da hiç yok — "sen biliyorsun" güveni. */}
-          {/* Faz 3 — hint visibility:
-              - hardMode true → ASLA gösterme (premium challenge)
-              - forceShowHint (2 ardışık low score) → ZORLA göster (override review)
-              - stretch → her zaman göster (PROMINENT styling)
-              - matched + non-free → göster
-              - review → gösterme
-              hintGlowStyle (Reanimated): 5sn idle → shadow opacity/radius pulse */}
-          {shouldShowHint && (
+          {original && !recording && (
+            <Pressable onPress={keepOriginal} style={styles.inputModeToggle} accessibilityRole="button"
+              accessibilityLabel={t("roleplay.keep_answer")}>
+              <Text style={styles.inputModeToggleText}>{t("roleplay.keep_answer")}</Text>
+            </Pressable>
+          )}
+          {awaitingUserInput && shouldShowHint && retryTurnIdx !== turnIdx && (
             <Animated.View
               style={[
                 styles.hintBox,
@@ -1297,6 +1266,15 @@ export function RoleplayChat({
             </Animated.View>
           )}
 
+      </ScrollView>
+      {!finished ? (
+        <ScrollView style={styles.composer} keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.inputBar}>
+          {voiceError && (
+            <Text testID="roleplay-message" style={styles.voiceErrorText} accessibilityLiveRegion="assertive">
+              {voiceError}
+            </Text>
+          )}
           {/* First encounter is recognition before production. The learner
               can still bypass choices and answer with voice/text. */}
           {turnSupportMode === "multi-choice" &&
@@ -1394,6 +1372,7 @@ export function RoleplayChat({
                   recording && styles.micBtnRecording,
                   !awaitingUserInput && styles.micBtnDisabled,
                 ]}
+                testID="roleplay-mic"
                 onPress={recording ? stopVoiceCapture : startVoiceCapture}
                 disabled={!awaitingUserInput}
                 accessibilityRole="button"
@@ -1412,9 +1391,7 @@ export function RoleplayChat({
                     : t("roleplay.voice.start_hint")
                 }
               >
-                <Text style={styles.micEmoji}>
-                  {recording ? "🔴" : "🎙️"}
-                </Text>
+                <Ionicons name={recording ? "stop" : "mic"} size={22} color={tokens.text.onPrimary} />
                 <Text style={styles.micLabel}>
                   {recording
                     ? t("roleplay.voice.listening")
@@ -1431,14 +1408,6 @@ export function RoleplayChat({
                     {interimText}
                   </Text>
                 </View>
-              ) : null}
-              {voiceError ? (
-                <Text
-                  style={styles.voiceErrorText}
-                  accessibilityLiveRegion="assertive"
-                >
-                  {voiceError}
-                </Text>
               ) : null}
               <Pressable
                 onPress={toggleInputMode}
@@ -1467,6 +1436,7 @@ export function RoleplayChat({
               ) : null}
               <View style={styles.inputRow}>
                 <TextInput
+                  testID="roleplay-input"
                   style={styles.input}
                   value={input}
                   onChangeText={setInput}
@@ -1486,6 +1456,7 @@ export function RoleplayChat({
                     (!input.trim() || !awaitingUserInput) &&
                       styles.sendBtnDisabled,
                   ]}
+                  testID="roleplay-send"
                   onPress={submitUserTurn}
                   disabled={!input.trim() || !awaitingUserInput}
                   accessibilityRole="button"
@@ -1518,7 +1489,7 @@ export function RoleplayChat({
               diyor. ≥2 user turn sonra her zaman görünür bir "Sahneyi bitir"
               linki kullanıcıyı kilitlenmekten korur. Skor şu ana kadarki
               turnScores ortalaması olur. */}
-          {turnScores.length >= 2 && (
+          {turnScores.length >= 2 && !recording && retryTurnIdx !== turnIdx && (
             <Pressable
               onPress={() => setFinished(true)}
               style={styles.endSceneLink}
@@ -1529,10 +1500,10 @@ export function RoleplayChat({
               <Text style={styles.endSceneText}>{t("roleplay.finish_scene")}</Text>
             </Pressable>
           )}
-        </View>
+        </ScrollView>
       ) : (
         <View style={styles.finishBar}>
-          <Button label={`${t("common.continue")} →`} onPress={finalize} />
+          <Button testID="roleplay-finalize" label={`${t("common.continue")} →`} onPress={finalize} />
         </View>
       )}
     </View>
@@ -1688,9 +1659,9 @@ const styles = StyleSheet.create({
   muteBtn: {
     // Small circular button at the top-right of the header. Cyan when audio
     // is on (matches the "online" / brand accent), neutral gray when muted.
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: tokens.brand.tertiarySoft,
     borderWidth: 1,
     borderColor: tokens.brand.tertiary,
@@ -1733,6 +1704,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   contractHeader: {
+    flexWrap: "wrap",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -1761,6 +1733,7 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     fontWeight: tokens.weight.semibold,
   },
+  composer: { flexGrow: 0, flexShrink: 1, maxHeight: "52%" },
   inputBar: {
     paddingTop: 8,
     paddingBottom: 8,
@@ -1821,9 +1794,9 @@ const styles = StyleSheet.create({
     fontWeight: tokens.weight.bold,
   },
   retryExample: {
-    color: tokens.text.secondary,
-    fontSize: 13,
-    lineHeight: 18,
+    color: tokens.text.primary,
+    fontSize: 16,
+    lineHeight: 22,
   },
   // 2026-05-23 Faz 3: forceShowHint state'inde gösterilen küçük eyebrow.
   // "Sıkıştın mı? İpucu açıldı:" — pedagojik nudge, user'a hint'in NEDEN
@@ -1985,18 +1958,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 32,
     borderRadius: tokens.radius.full,
     backgroundColor: tokens.brand.primary,
-    minWidth: 240,
-    shadowColor: tokens.brand.primary,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.5,
-    shadowRadius: 16,
-    elevation: 6,
+    width: "100%", minHeight: 54,
   },
-  micBtnRecording: {
-    backgroundColor: tokens.semantic.error,
-    shadowColor: tokens.semantic.error,
-    shadowOpacity: 0.6,
-  },
+  micBtnRecording: { backgroundColor: tokens.semantic.error },
   micBtnDisabled: {
     opacity: 0.4,
   },
@@ -2004,6 +1968,7 @@ const styles = StyleSheet.create({
     fontSize: 22,
   },
   micLabel: {
+    flexShrink: 1, textAlign: "center",
     fontSize: 16,
     fontWeight: tokens.weight.extrabold,
     color: tokens.text.onPrimary,
@@ -2035,13 +2000,14 @@ const styles = StyleSheet.create({
   // Small pill below the input row to swap voice ↔ text. Low visual
   // weight so it doesn't compete with the primary action.
   inputModeToggle: {
+    minHeight: 44, justifyContent: "center",
     alignSelf: "center",
     paddingHorizontal: 14,
     paddingVertical: 6,
     marginTop: 4,
   },
   inputModeToggleText: {
-    fontSize: 12,
+    fontSize: 15,
     fontWeight: tokens.weight.semibold,
     color: tokens.text.tertiary,
     letterSpacing: 0.3,
@@ -2052,6 +2018,7 @@ const styles = StyleSheet.create({
   },
   // 2026-05-20 — "Sahneyi bitir" escape link (≥2 user turn sonra görünür).
   endSceneLink: {
+    minHeight: 44, justifyContent: "center",
     alignSelf: "center",
     paddingTop: 10,
     paddingBottom: 4,

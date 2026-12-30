@@ -1,6 +1,6 @@
 {
-  "NSMicrophoneUsageDescription": "Telaffuzunu değerlendirmek ve sahnede sesle cevap verebilmek için mikrofon erişimi gerekli.",
+  "NSMicrophoneUsageDescription": "Sesli yanıtlar ve günlük kayıtları için mikrofonu kullanırız. Telaffuz puanlamasını seçersen kısa ses örneğin Microsoft Azure Speech’e gönderilir.",
   "NSPhotoLibraryUsageDescription": "İlerleme kartını galerine kaydedebilmen için izin gerekli.",
-  "NSSpeechRecognitionUsageDescription": "Söylediğin İngilizce cümleleri anlamak için konuşma tanıma kullanılır.",
+  "NSSpeechRecognitionUsageDescription": "Sesli yanıtlarını ve analiz etmeyi seçtiğin günlük kayıtlarını yazıya çevirmek için iOS sesini Apple sunucularına gönderebilir.",
   "NSUserTrackingUsageDescription": "Anonim reklam kimliğin (IDFA) yalnızca ücretsiz sürümde daha alakalı reklamlar göstermek için kullanılır. Reddedersen kişiselleştirilmemiş reklam görürsün."
 }

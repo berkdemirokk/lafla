@@ -614,19 +614,22 @@ export default function VoiceJournalScreen() {
                       </Text>
                     </View>
                   ) : (
-                    <Pressable
-                      onPress={() => void handleAnalyze(entry)}
-                      disabled={analyzingId !== null}
-                      accessibilityRole="button"
-                      accessibilityLabel={t("voice_journal.analyze")}
-                      style={styles.analyzeBtn}
-                    >
-                      <Text style={styles.analyzeText}>
-                        {analyzingId === entry.id
-                          ? t("voice_journal.analyzing")
-                          : t("voice_journal.analyze")}
-                      </Text>
-                    </Pressable>
+                    <View>
+                      <Text style={styles.analysisNotice}>{t("voice_journal.analysis_notice")}</Text>
+                      <Pressable
+                        onPress={() => void handleAnalyze(entry)}
+                        disabled={analyzingId !== null}
+                        accessibilityRole="button"
+                        accessibilityLabel={t("voice_journal.analyze")}
+                        style={styles.analyzeBtn}
+                      >
+                        <Text style={styles.analyzeText}>
+                          {analyzingId === entry.id
+                            ? t("voice_journal.analyzing")
+                            : t("voice_journal.analyze")}
+                        </Text>
+                      </Pressable>
+                    </View>
                   )}
                 </View>
               );
@@ -867,7 +870,10 @@ const styles = StyleSheet.create({
     color: tokens.text.tertiary,
     paddingLeft: 52,
   },
+  analysisNotice: { marginTop: 12, marginLeft: 52, fontSize: 14, color: tokens.text.secondary },
   analyzeBtn: {
+    minHeight: 44,
+    justifyContent: "center",
     alignSelf: "flex-start",
     marginTop: 10,
     marginLeft: 52,

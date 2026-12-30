@@ -53,6 +53,7 @@ import { SCENE_COUNT_DISPLAY } from "../lib/scene-counts";
 import { getSceneDisplayMinutes } from "../lib/scene-duration";
 import { recordActive } from "../lib/notifications";
 import { getTodayNotifyOptInRoute } from "../lib/notify-opt-in";
+import { getRemainingToday } from "../lib/free-tier";
 import { isPremium } from "../lib/iap";
 import {
   isRewardedPremiumActive,
@@ -136,6 +137,7 @@ interface TodayState {
   // isPremiumActive: RC veya rewarded grant. true → ad CTA gizli.
   // rewardedActive + rewardedExpiresAt: aktif rewarded varsa "Bugün Pro açık"
   // satırı + bitiş zamanı göster. Yoksa CTA "Reklamı izle, bugün için Pro aç".
+  remainingFree: number | null;
   isPremiumActive: boolean;
   rewardedActive: boolean;
   rewardedExpiresAt: Date | null;
@@ -163,6 +165,7 @@ const EMPTY: TodayState = {
   weeklyActiveDays: 0,
   mistakeFocus: null,
   diaryWrittenToday: false,
+  remainingFree: null,
   isPremiumActive: false,
   rewardedActive: false,
   rewardedExpiresAt: null,
@@ -266,11 +269,12 @@ export default function Today() {
       const diaryToday = await getTodayEntry().catch(() => null);
       const mistakeDna = await getMistakeDNA(21).catch(() => null);
       // 2026-05-24 — Rewarded ad / premium status.
-      const [isPremiumActive, rewardedActive, rewardedExpiresAt] =
+      const [isPremiumActive, rewardedActive, rewardedExpiresAt, remaining] =
         await Promise.all([
           isPremium().catch(() => false),
           isRewardedPremiumActive().catch(() => false),
           getRewardedExpiresAt().catch(() => null),
+          getRemainingToday().catch(() => Infinity),
         ]);
 
       setState({
@@ -300,6 +304,7 @@ export default function Today() {
             }
           : null,
         diaryWrittenToday: diaryToday !== null,
+        remainingFree: !isPremiumActive && !rewardedActive && Number.isFinite(remaining) ? remaining : null,
         isPremiumActive,
         rewardedActive,
         rewardedExpiresAt,
@@ -508,7 +513,13 @@ export default function Today() {
               </Text>
               <Text style={styles.coreSub}>{locale === "tr" ? state.planFirstScene.description : t("today.hero_subtitle")}</Text>
 
+              {state.remainingFree !== null && (
+                <Text style={styles.allowance} testID="today-allowance">
+                  {state.remainingFree === 0 ? t("today.free_used") : t("today.free_left", { count: String(state.remainingFree) })}
+                </Text>
+              )}
               <Pressable
+                testID="today-start-scene"
                 onPress={() => {
                   const scene = selectedCoreScene;
                   if (scene) {
@@ -522,13 +533,13 @@ export default function Today() {
                   pressed && styles.pressed,
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel={t("today.start_scene", {
+                accessibilityLabel={state.remainingFree === 0 ? t("today.quota_options") : t("today.start_scene", {
                   scene: compactSceneTitle(selectedCoreScene, t("today.scene_fallback")),
                 })}
               >
                 <View style={styles.corePrimaryText}>
                   <Text style={styles.corePrimaryLabel}>
-                    {t("today.start_short_rehearsal", {
+                    {state.remainingFree === 0 ? t("today.quota_options") : t("today.start_short_rehearsal", {
                       minutes: String(selectedCoreDuration),
                     })}
                   </Text>
@@ -1068,7 +1079,8 @@ const styles = StyleSheet.create({
     borderColor: tokens.border.outlineVariant,
     overflow: "hidden",
   },
-  sceneCover: { width: "100%", height: 144 },
+  allowance: { color: tokens.text.secondary, fontSize: 14, lineHeight: 20 },
+  sceneCover: { width: "100%", height: 124 },
   coreContent: {
     padding: 18,
     gap: 12,
@@ -1094,8 +1106,8 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   coreTitle: {
-    fontSize: 28,
-    fontWeight: tokens.weight.black,
+    fontSize: 24,
+    fontWeight: tokens.weight.bold,
     color: tokens.text.primary,
     fontFamily: tokens.font.display,
     letterSpacing: -0.7,

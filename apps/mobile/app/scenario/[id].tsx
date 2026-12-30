@@ -18,7 +18,7 @@
 //   - "← Geri" prompts for confirmation in DRILL/SCENE only — SETUP is
 //     considered safe to abandon (nothing persists until the verdict).
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -37,14 +37,13 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withDelay,
-  withRepeat,
   withSequence,
   withSpring,
   withTiming,
 } from "react-native-reanimated";
 import { BackLabel } from "../../components/BackLabel";
 import { ThemedStatusBar } from "../../components/ThemedStatusBar";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { pushRoute, replaceRoute } from "../../lib/routes";
 import { SafeAreaView } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -125,7 +124,7 @@ import {
 } from "../../lib/roleplay-mastery";
 import { recordLessonCompletion } from "../../lib/daily-quests";
 import { checkUnlocksAfterLesson } from "../../lib/achievements";
-import { speak } from "../../lib/tts";
+import { speak, stop as stopSpeech } from "../../lib/tts";
 import { modelAnswersForTurn } from "../../lib/roleplay-model";
 import { recordProgressComparison } from "../../lib/progress-comparison";
 import { hapticImpact, hapticSuccess } from "../../lib/feedback";
@@ -133,7 +132,7 @@ import { markHomeTutorialSeen } from "../../lib/tutorial-state";
 import { allScenarios } from "../../lib/scenario";
 import { tokens } from "../../theme";
 import type { AchievementDef } from "../../lib/achievements";
-import type { ExerciseResult, RoleplayMistake } from "../../lib/engine";
+import type { ExerciseResult } from "../../lib/engine";
 import { assessRoleplayScore } from "../../lib/roleplay-assessment";
 import { captureException } from "../../lib/sentry";
 import { routeAfterOnboarding } from "../../lib/notify-opt-in";
@@ -267,6 +266,7 @@ function ScenarioPractice() {
   const completionIdRef = useRef(`scene:${Date.now()}:${Math.random().toString(36).slice(2)}`);
 
   const [phase, setPhase] = useState<Phase>("setup");
+  const directStart = useRef(false);
   const [setupIdx, setSetupIdx] = useState(0);
   // 2026-05-25 — Phase 5D adaptive setup. Lessons pool cap 25 vocab (lesson-
   // bazlı gerçek boyut değişir; filterSetupByLevel user level'a göre comfort-
@@ -310,7 +310,9 @@ function ScenarioPractice() {
   // Şimdi mount'ta getRelationship çek, RoleplayChat üstünde subtle chip
   // ile göster: "Mia · Arkadaş · 5. sahnen".
   const [npcRel, setNpcRel] = useState<NpcRelationship | null>(null);
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
+    paywallNavRef.current = false;
+    setIsPremiumState(null);
     let cancelled = false;
     (async () => {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -318,12 +320,15 @@ function ScenarioPractice() {
         isPremium: () => Promise<boolean>;
       };
       const p = await iap.isPremium().catch(() => false);
-      if (!cancelled) setIsPremiumState(p);
+      if (!cancelled) {
+        setIsPremiumState(p);
+        if (!p) setHardMode(false);
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, []));
   // First-time scene overlay — shown once per scenario load, on initial entry
   // to the scene phase. Auto-dismisses after 1200ms or on tap.
   const [showSceneIntro, setShowSceneIntro] = useState(false);
@@ -466,7 +471,7 @@ function ScenarioPractice() {
     const phrase = filteredSetup[setupIdx];
     if (!phrase) return;
     const t = setTimeout(() => speak(phrase.en), 400);
-    return () => clearTimeout(t);
+    return () => { clearTimeout(t); stopSpeech(); };
   }, [phase, setupIdx, scenario, filteredSetup]);
 
   // Trigger the scene intro overlay the first time scene phase is reached.
@@ -589,7 +594,7 @@ function ScenarioPractice() {
         }) => Promise<void>;
       };
       // Lesson exercises'i tarar — vocab_tile + translate enqueue eder.
-      for (const phrase of filteredSetup) {
+      for (const phrase of directStart.current ? filteredSetup.slice(0, setupIdx) : filteredSetup) {
         await srsVocab
           .enqueueVocab({
             word: phrase.en,
@@ -600,7 +605,7 @@ function ScenarioPractice() {
           })
           .catch(() => {});
       }
-      const lessonExercises = scenario.warmups ?? [];
+      const lessonExercises = directStart.current ? [] : scenario.warmups ?? [];
       // scenario.warmups type BundledLesson["exercises"] = ReadonlyArray<Record<string, unknown>>
       for (const ex of lessonExercises) {
         const exObj = ex as Record<string, unknown>;
@@ -637,7 +642,7 @@ function ScenarioPractice() {
         }
       }
     })();
-  }, [phase, sceneResult, scenario, isIntro, filteredSetup]);
+  }, [phase, sceneResult, scenario, isIntro, filteredSetup, setupIdx]);
 
   const retryProgressSave = async () => {
     if (!scenario || !sceneResult || progressSaveStatus === "saving") return;
@@ -925,6 +930,7 @@ function ScenarioPractice() {
       >
         <View style={[styles.header, stackHeader && styles.headerStacked]}>
           <Pressable
+            testID="scenario-exit"
             onPress={handleExit}
             style={styles.exitBtn}
             accessibilityRole="button"
@@ -936,7 +942,8 @@ function ScenarioPractice() {
         </View>
         <View style={styles.sessionProgress}>
           <LearningProgress label={t("scenario.progress_label")} detail={phaseProgress.text}
-            current={phase === "verdict" ? 4 : phaseProgress.now - 1} total={4} />
+            current={(phase === "verdict" ? 4 : phaseProgress.now - 1) - (directStart.current ? 2 : 0)}
+            total={directStart.current ? 2 : 4} />
         </View>
 
         {/* PhaseShell cross-fades between phase renders so the swap from
@@ -949,6 +956,10 @@ function ScenarioPractice() {
                 phrase={filteredSetup[setupIdx]}
                 stepIndex={setupIdx}
                 total={filteredSetup.length}
+                onSpeakNow={isIntro ? undefined : () => {
+                  directStart.current = true;
+                  setPhase("scene");
+                }}
                 onNext={advanceSetup}
               />
               {/* 2026-05-21 — Hard Mode toggle (Premium). Setup'ta gözükür
@@ -1480,7 +1491,9 @@ function SetupView({
   stepIndex,
   total,
   onNext,
+  onSpeakNow,
 }: {
+  onSpeakNow?: () => void;
   phrase: {
     en: string;
     tr: string;
@@ -1559,6 +1572,12 @@ function SetupView({
 
   return (
     <ScrollView contentContainerStyle={setupStyles.content}>
+      {onSpeakNow && (
+        <Pressable accessibilityRole="button" onPress={onSpeakNow} testID="scenario-speak-now"
+          accessibilityLabel={t("scenario.direct")} style={setupStyles.direct}>
+          <Text style={setupStyles.directLabel}>{t("scenario.direct")}</Text>
+        </Pressable>
+      )}
       <View style={setupStyles.labelRow}>
         <Text style={setupStyles.label}>
           {t("scenario.setup")} · {stepIndex + 1}/{total}
@@ -1599,7 +1618,7 @@ function SetupView({
       )}
 
       <View style={setupStyles.footer}>
-        <GlowingCta
+        <Button stacked
           label={
             stepIndex + 1 >= total
               ? t("scenario.ready")
@@ -1612,67 +1631,6 @@ function SetupView({
   );
 }
 
-// CTA wrapper with a soft "breathing" halo. A low-opacity pink glow loops
-// in/out behind the button until the user taps; on press we cancel the
-// animation so subsequent phases don't keep cycling the value off-screen.
-function GlowingCta({
-  label,
-  onPress,
-}: {
-  label: string;
-  onPress: () => void;
-}) {
-  const reduceMotion = useReduceMotionPreference();
-  const glow = useSharedValue(0.35);
-
-  useEffect(() => {
-    if (reduceMotion) {
-      cancelAnimation(glow);
-      glow.value = 0.35;
-      return;
-    }
-    glow.value = withRepeat(
-      withSequence(
-        withTiming(0.9, {
-          duration: 1100,
-          easing: Easing.inOut(Easing.quad),
-        }),
-        withTiming(0.35, {
-          duration: 1100,
-          easing: Easing.inOut(Easing.quad),
-        }),
-      ),
-      -1,
-      false,
-    );
-    return () => {
-      cancelAnimation(glow);
-    };
-  }, [glow, reduceMotion]);
-
-  const glowStyle = useAnimatedStyle(() => ({
-    opacity: glow.value,
-    transform: [{ scale: 1 + (glow.value - 0.35) * 0.08 }],
-  }));
-
-  const handlePress = () => {
-    cancelAnimation(glow);
-    glow.value = 0;
-    onPress();
-  };
-
-  return (
-    <View style={glowStyles.wrap}>
-      <Animated.View
-        style={[glowStyles.halo, glowStyle]}
-        pointerEvents="none"
-      />
-      <Button label={label} onPress={handlePress} stacked />
-    </View>
-  );
-}
-
-// ============================================================
 // SceneIntroOverlay — first-time scene-phase greeting
 // ============================================================
 
@@ -1783,45 +1741,8 @@ function VerdictView({
   const [sharing, setSharing] = useState(false);
 
   // Temel hata açıklaması öğrenmenin parçasıdır; abonelik özelliği değildir.
-  const [topMistakes, setTopMistakes] = useState<RoleplayMistake[]>(
-    sceneResult.mistakes ?? [],
-  );
-  useEffect(() => {
-    if ((sceneResult.mistakes?.length ?? 0) > 0) {
-      setTopMistakes((sceneResult.mistakes ?? []).slice(0, 1));
-      return;
-    }
-    (async () => {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const tracker = require("../../lib/mistake-tracker") as {
-        getTopMistakes: (n: number) => Promise<Array<{
-          patternId: string;
-          count: number;
-        }>>;
-      };
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const patterns = require("../../lib/mistake-patterns") as {
-        getPattern: (id: string) => {
-          reason_tr: string;
-          example_right: string;
-          example_wrong?: string;
-        } | undefined;
-      };
-      const top = await tracker.getTopMistakes(1).catch(() => []);
-      const enriched = top
-        .map((m) => {
-          const pat = patterns.getPattern(m.patternId);
-          if (!pat || !pat.example_wrong) return null;
-          return {
-            matched: pat.example_wrong,
-            reason_tr: pat.reason_tr,
-            correct_example: pat.example_right,
-          };
-        })
-        .filter((x): x is NonNullable<typeof x> => !!x);
-      setTopMistakes(enriched);
-    })();
-  }, [sceneResult.mistakes]);
+  // Never present an old textbook example as something just said.
+  const topMistakes = (sceneResult.mistakes ?? []).slice(0, 1);
   // Learning flow should not auto-push the learner away from the result screen.
   // The previous countdown moved to the next plan item after a few seconds,
   // often before the user could read the correction. Keep the next action
@@ -2078,7 +1999,7 @@ function VerdictView({
 
       <View style={verdictStyles.footer}>
         {progressSaveStatus === "saved" && (
-          <Text style={verdictStyles.saveStatus} accessibilityLiveRegion="polite">
+          <Text testID="scenario-saved" style={verdictStyles.saveStatus} accessibilityLiveRegion="polite">
             {syncPending ? t("scenario.progress_pending") : t("scenario.progress_local")}
           </Text>
         )}
@@ -2439,6 +2360,7 @@ const styles = StyleSheet.create({
   },
   // 2026-05-21 — Hard mode toggle (Premium). Setup phase alt kısmında pill.
   hardModeToggle: {
+    minHeight: 44, justifyContent: "center", maxWidth: "94%",
     alignSelf: "center",
     paddingHorizontal: 16,
     paddingVertical: 10,
@@ -2457,7 +2379,7 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
   },
   hardModeToggleText: {
-    fontSize: 12,
+    textAlign: "center", fontSize: 14,
     fontWeight: tokens.weight.extrabold,
     color: tokens.text.secondary,
     letterSpacing: 0.5,
@@ -2480,6 +2402,8 @@ const styles = StyleSheet.create({
 });
 
 const setupStyles = StyleSheet.create({
+  direct: { minHeight: 48, justifyContent: "center", alignItems: "center", padding: 12, marginBottom: 12, borderRadius: tokens.radius.base, backgroundColor: tokens.bg.surfaceContainerHigh },
+  directLabel: { fontSize: 16, fontWeight: tokens.weight.semibold, color: tokens.text.primary, textAlign: "center" },
   content: {
     flexGrow: 1,
     padding: tokens.spacing.md,
@@ -2531,8 +2455,8 @@ const setupStyles = StyleSheet.create({
   word: {
     flexShrink: 1,
     fontFamily: tokens.font.display,
-    fontSize: 32,
-    fontWeight: tokens.weight.black,
+    fontSize: 26,
+    fontWeight: tokens.weight.bold,
     color: tokens.text.primary,
     letterSpacing: -0.5,
     textAlign: "center",
@@ -2584,26 +2508,7 @@ const setupStyles = StyleSheet.create({
   },
 });
 
-const glowStyles = StyleSheet.create({
-  wrap: {
-    position: "relative",
-  },
-  halo: {
-    position: "absolute",
-    top: -10,
-    left: -10,
-    right: -10,
-    bottom: -10,
-    borderRadius: tokens.radius.full,
-    backgroundColor: tokens.brand.primaryGlow,
-    // iOS shadow gives the halo a soft falloff; Android uses elevation.
-    shadowColor: tokens.brand.primary,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.6,
-    shadowRadius: 16,
-    elevation: 6,
-  },
-});
+
 
 const introStyles = StyleSheet.create({
   overlay: {

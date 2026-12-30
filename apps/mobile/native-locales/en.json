@@ -1,6 +1,6 @@
 {
-  "NSMicrophoneUsageDescription": "Microphone access is required to evaluate your pronunciation and let you answer scenes by voice.",
+  "NSMicrophoneUsageDescription": "Lafla uses the microphone for spoken answers and journal entries. If you choose pronunciation scoring, a short audio sample goes to Microsoft Azure Speech.",
   "NSPhotoLibraryUsageDescription": "Photo library access is required so you can save your progress card.",
-  "NSSpeechRecognitionUsageDescription": "Speech recognition is used to understand the English sentences you speak.",
+  "NSSpeechRecognitionUsageDescription": "iOS may send audio to Apple servers to transcribe spoken answers and journal recordings you choose to analyze.",
   "NSUserTrackingUsageDescription": "Your anonymous advertising ID (IDFA) is used only to show more relevant ads in the free version. If you decline, you will see non-personalized ads."
 }

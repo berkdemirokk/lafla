@@ -11,6 +11,7 @@ jest.mock("../iap", () => ({
 }));
 
 import {
+  getRemainingToday,
   FREE_DAILY_SCENE_QUOTA,
   incrementFreeTier,
   shouldGatePaywall,
@@ -24,6 +25,19 @@ describe("entitlement persistence", () => {
     mockIsPremium.mockResolvedValue(false);
     mockPremiumStatus.mockResolvedValue("inactive");
     await AsyncStorage.clear();
+  });
+
+  it("shows a finite balance only for a known free account with readable storage", async () => {
+    await expect(getRemainingToday()).resolves.toBe(5);
+    await incrementFreeTier("restaurant");
+    await expect(getRemainingToday()).resolves.toBe(4);
+    jest.spyOn(AsyncStorage, "getItem").mockRejectedValueOnce(new Error("read failed"));
+    await expect(getRemainingToday()).resolves.toBe(Infinity);
+    for (const status of ["active", "unknown"]) {
+      mockPremiumStatus.mockResolvedValue(status);
+      await expect(getRemainingToday()).resolves.toBe(Infinity);
+      await expect(shouldGatePaywall()).resolves.toBe(false);
+    }
   });
 
   it("serializes free-tier increments", async () => {

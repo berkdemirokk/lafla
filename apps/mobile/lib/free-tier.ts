@@ -151,7 +151,8 @@ export async function getRemainingToday(): Promise<number> {
     const state = await readCounter();
     return Math.max(0, FREE_DAILY_SCENE_QUOTA - state.count);
   } catch {
-    return 0;
+    // Hide an unreadable count. shouldGatePaywall still fails closed.
+    return Infinity;
   }
 }
 
