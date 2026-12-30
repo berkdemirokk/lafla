@@ -74,8 +74,8 @@ AdMob requires `app-ads.txt` to be reachable from the App Store seller URL root.
 ## TODO before public launch
 
 - [ ] Replace 3 placeholder screenshot tiles with real app screenshots (9:19 aspect, ~1170×2470 ideal).
-- [ ] Wire `#email-form` to a real backend (e.g. Vercel route → Resend/Mailchimp/Supabase). Currently it only shows a client-side success message — emails are NOT saved.
-- [ ] Hook up real `/privacy` and `/terms` pages (footer links currently `#`).
+- [ ] Wire `#email-form` to a real backend (e.g. Vercel route → Resend/Mailchimp/Supabase). The placeholder is intentionally disabled until a backend is available; emails are NOT collected.
+- [x] Link existing `privacy.html` and `terms.html` pages in the footer.
 - [ ] Replace social `href="#"` placeholders with real Twitter/Instagram/TikTok handles.
 - [ ] Set `<meta property="og:image">` with a 1200×630 social card.
 - [ ] Add `<meta name="apple-itunes-app">` with the App Store ID once approved.
