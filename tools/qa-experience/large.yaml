@@ -1,0 +1,15 @@
+appId: com.lafla.qaexperience
+name: Reopened Today at accessibility size
+---
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: "today-screen"
+    timeout: 45000
+- extendedWaitUntil:
+    visible: "Bugün"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 2500
+- takeScreenshot: 10-large-text
