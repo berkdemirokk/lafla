@@ -84,6 +84,12 @@ let activeListeners: Listener[] = [];
 let activeTimeout: ReturnType<typeof setTimeout> | null = null;
 let isListening = false;
 let restorePlaybackAfterEnd = false;
+// One owner across asynchronous permission/audio negotiation and native events.
+// A stale screen or outstanding permission request must never stop the session
+// opened by the next exercise.
+let nextSessionId = 0;
+let activeSessionId: number | null = null;
+let detachAbort: (() => void) | null = null;
 
 // 2026-05-26 (P0 audio session fix) — iOS audio session category geçişleri.
 // TTS playback-only, STT playAndRecord. İki sabit config'i tek yerde tutuyoruz
@@ -131,6 +137,9 @@ async function setAudioSessionForPlayback(): Promise<void> {
 }
 
 function clearActive() {
+  detachAbort?.();
+  detachAbort = null;
+  activeSessionId = null;
   for (const l of activeListeners) {
     try {
       l.remove();
@@ -252,150 +261,105 @@ export async function startListening(opts: StartListeningOpts): Promise<void> {
     opts.onError(new Error("speech recognition not available"));
     return;
   }
+  if (opts.signal?.aborted) return;
 
-  // Stop any in-flight session before starting a new one.
-  if (isListening) {
-    try {
-      mod.stop();
-    } catch {
-      // ignore
-    }
+  if (activeSessionId !== null) {
+    const wasListening = isListening;
+    // Remove callbacks first: a synchronous stop/end for the previous screen
+    // is cancellation, not a result to submit into that old exercise.
     finishListening();
+    if (wasListening) {
+      try { mod.stop(); } catch { /* native may have already stopped */ }
+    }
   }
 
-  // If the caller already aborted before we got going, bail before touching
-  // permissions or native module state.
-  if (opts.signal?.aborted) {
-    opts.onError(new Error("speech recognition aborted"));
-    return;
-  }
-
-  // Track whether we've handed control over to native listeners. If anything
-  // throws or the signal fires before that point, we must still leave the
-  // module in a clean state — wrapped in try/finally below.
+  const sessionId = ++nextSessionId;
+  activeSessionId = sessionId;
+  const ownsSession = () => activeSessionId === sessionId;
+  const isLive = () => ownsSession() && !opts.signal?.aborted;
   let succeeded = false;
-  let abortHandler: (() => void) | null = null;
+  let lastInterim = "";
+  let finalEmitted = false;
+
+  // Cancel only the owner. Detach this listener on every terminal path,
+  // including natural end, error, timeout and superseded permission request.
+  const closeSession = (stopNative = false) => {
+    if (!ownsSession()) return;
+    const wasListening = isListening;
+    finishListening();
+    if (stopNative && wasListening) {
+      try { mod.stop(); } catch { /* native may have already stopped */ }
+    }
+  };
+  if (opts.signal) {
+    const signal = opts.signal;
+    const onAbort = () => closeSession(true);
+    signal.addEventListener("abort", onAbort, { once: true });
+    detachAbort = () => signal.removeEventListener("abort", onAbort);
+  }
 
   try {
     const granted = await requestPermission();
+    if (!isLive()) return;
     if (!granted) {
       opts.onError(new Error("speech recognition permission denied"));
       return;
     }
 
-    if (opts.signal?.aborted) {
-      opts.onError(new Error("speech recognition aborted"));
-      return;
-    }
+    try { stopTts(); } catch { /* best effort */ }
 
-    // 2026-05-26 (P0 audio session fix) — Permission alındıktan SONRA, native
-    // start()'tan ÖNCE audio session'ı record-capable mode'a al. TTS önce çaldıysa
-    // session playback-only kalmıştı; bu çağrı olmadan iOS Speech Recognition
-    // mikrofona erişip transcript üretemiyor (silent fail, "Dinliyor..." donuk).
-    try {
-      stopTts();
-    } catch {
-      // ignore
-    }
-
+    // Mark restoration before the await so an abort during audio negotiation
+    // also releases recording mode. New sessions negotiate their own mode.
+    restorePlaybackAfterEnd = true;
     const audioSessionReady = await setAudioSessionForRecording();
+    if (!isLive()) return;
     if (!audioSessionReady) {
       opts.onError(new Error("speech recognition audio session failed"));
       return;
     }
-    restorePlaybackAfterEnd = true;
 
-    if (opts.signal?.aborted) {
-      opts.onError(new Error("speech recognition aborted"));
-      return;
-    }
+    // All terminal events close listeners before touching the component, so
+    // a callback may safely navigate away or start a fresh exercise.
+    const settle = (error: string, preserveInterim: boolean, stopNative = false) => {
+      if (!isLive()) return;
+      const recovered = preserveInterim && !finalEmitted && lastInterim.trim();
+      const reportError = !finalEmitted && !recovered;
+      closeSession(stopNative);
+      if (recovered) opts.onResult(recovered, true);
+      else if (reportError) opts.onError(new Error(error));
+    };
 
-    // 2026-05-26 — Son interim'i takip et. iOS 17- "silence 3s" auto-stop
-    // tetiklenirse `isFinal:true` event'i HİÇ gelmiyor; sadece interim'ler
-    // gelir. `end` event'inde son interim'i final olarak emit ediyoruz ki
-    // PronouncePhrase + SpeechShadowing'in `gradedThisSession` flag'i
-    // sırasında grade hesaplanabilsin.
-    let lastInterim = "";
-    let finalEmitted = false;
-
-    const resultListener = mod.addListener("result", (raw) => {
-      if (opts.signal?.aborted) return;
+    activeListeners.push(mod.addListener("result", (raw) => {
+      if (!isLive() || finalEmitted) return;
       const e = raw as SpeechResultEvent;
       const transcript = e.results?.[0]?.transcript ?? "";
+      if (!transcript.trim()) return;
       const isFinal = Boolean(e.isFinal);
-      if (transcript) {
-        if (!isFinal) lastInterim = transcript;
-        if (isFinal) finalEmitted = true;
-        opts.onResult(transcript, isFinal);
-      }
-    });
+      if (!isFinal) lastInterim = transcript;
+      if (isFinal) finalEmitted = true;
+      opts.onResult(transcript, isFinal);
+    }));
 
-    const errorListener = mod.addListener("error", (raw) => {
-      if (opts.signal?.aborted) {
-        finishListening();
-        return;
-      }
+    activeListeners.push(mod.addListener("error", (raw) => {
       const e = raw as SpeechErrorEvent;
       const message = e.message ?? e.error ?? "speech recognition error";
-      const recoveredFinal =
-        (e.error === "no-speech" || message.toLowerCase().includes("no speech")) &&
-        lastInterim &&
-        !finalEmitted;
-      if (recoveredFinal) {
-        try {
-          opts.onResult(lastInterim, true);
-        } catch {
-          // listener throw ederse temizliği engelleme
-        }
-        finishListening();
-        return;
-      }
-      opts.onError(new Error(message));
-      finishListening();
-    });
+      const noSpeech = e.error === "no-speech" || message.toLowerCase().includes("no speech");
+      settle(message, noSpeech);
+    }));
 
-    const endListener = mod.addListener("end", () => {
-      // 2026-05-26 (P0-3 fix) — iOS silence detection finals'ı yutuyor.
-      // Son interim varsa onu final olarak emit et. Bu olmadan kullanıcı
-      // konuşuyor ama grade hiç hesaplanmıyor, UI "Dinliyor..." sonsuza
-      // kadar kalıyor.
-      if (!finalEmitted && lastInterim && !opts.signal?.aborted) {
-        try {
-          opts.onResult(lastInterim, true);
-        } catch {
-          // listener throw ederse temizliği engelleme
-        }
-      } else if (!finalEmitted && !opts.signal?.aborted) {
-        opts.onError(new Error("no speech detected"));
-      }
-      finishListening();
-    });
+    activeListeners.push(mod.addListener("end", () => {
+      // Some native silence-detection paths provide only interim text.
+      settle("no speech detected", true);
+    }));
 
-    activeListeners = [resultListener, errorListener, endListener];
-
-    // 2026-05-26 (P0-2 fix) — 8s → 12s. Türk kullanıcı düşünmek için 2-3sn
-    // duraksayabilir; iOS native 3s silence kapatıyor zaten, biz timeout'u
-    // safety net olarak büyük tutuyoruz.
     const timeoutMs = opts.timeoutMs ?? 12000;
     activeTimeout = setTimeout(() => {
-      opts.onError(new Error("speech recognition timed out"));
-      void stopListening();
+      // A timeout with recognised words is a usable utterance, not an empty
+      // failure. Final-delivered-but-no-end only requires native cleanup.
+      settle("speech recognition timed out", true, true);
     }, timeoutMs);
 
-    // Wire the abort signal to a native stop + cleanup so an unmount or stop()
-    // upstream severs all callbacks immediately.
-    if (opts.signal) {
-      abortHandler = () => {
-        try {
-          mod.stop();
-        } catch {
-          // ignore
-        }
-        finishListening();
-      };
-      opts.signal.addEventListener("abort", abortHandler, { once: true });
-    }
-
+    isListening = true;
     mod.start({
       lang: opts.lang,
       interimResults: true,
@@ -410,36 +374,23 @@ export async function startListening(opts: StartListeningOpts): Promise<void> {
         mode: "measurement",
       },
     });
-    isListening = true;
     succeeded = true;
   } catch (err) {
-    opts.onError(
-      err instanceof Error ? err : new Error("speech recognition failed"),
-    );
-  } finally {
-    // If anything between addListener and mod.start() threw, the registered
-    // listeners would otherwise leak. Guarantee cleanup on the failure path.
-    if (!succeeded) {
-      // Detach the abort handler we may have just attached.
-      if (abortHandler && opts.signal) {
-        try {
-          opts.signal.removeEventListener("abort", abortHandler);
-        } catch {
-          // ignore
-        }
-      }
-      finishListening();
+    if (isLive()) {
+      opts.onError(err instanceof Error ? err : new Error("speech recognition failed"));
     }
+  } finally {
+    if (!succeeded && ownsSession()) closeSession(isListening);
   }
 }
 
 export async function stopListening(): Promise<void> {
   const mod = loadModule();
-  if (!mod) return;
-  try {
-    mod.stop();
-  } catch {
-    // ignore — listeners will still be torn down below
-  }
+  // Invalidate ownership even while permission/audio setup is pending.
+  // Otherwise the async continuation could silently reopen the microphone.
+  const wasListening = isListening;
   finishListening();
+  if (mod && wasListening) {
+    try { mod.stop(); } catch { /* listeners were removed above */ }
+  }
 }
