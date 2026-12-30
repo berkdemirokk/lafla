@@ -40,6 +40,7 @@ import {
   markHomeTutorialSeen,
 } from "../lib/tutorial-state";
 import { TutorialOverlay } from "../components/TutorialOverlay";
+import { LearningProgress } from "../components/LearningProgress";
 import { DailyWordsCard } from "../components/DailyWordsCard";
 import { AdBanner } from "../components/AdBanner";
 import { StreakRescueButton } from "../components/StreakRescueButton";
@@ -467,6 +468,15 @@ export default function Today() {
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
       >
+        {!planLoading && !planLoadFailed && state.planTotal > 0 && (
+          <View style={styles.planStrip}>
+            <LearningProgress label={t("today.plan_progress_label")} current={state.planCompleted}
+              total={state.planTotal} detail={t("today.plan_progress_detail", { completed: String(state.planCompleted), total: String(state.planTotal) })} />
+            {!state.planIsComplete && state.planEstimatedMin > 0 && (
+              <Text style={styles.planTime}>{t("today.plan_time_remaining", { minutes: String(state.planEstimatedMin) })}</Text>
+            )}
+          </View>
+        )}
         {/* CORE LOOP v2 — tek ana karar: bugün İngilizce nerede lazım? */}
         {planLoading ? (
           <View style={styles.emptyState} accessibilityLiveRegion="polite">
@@ -530,45 +540,12 @@ export default function Today() {
                 />
               </Pressable>
 
-              <View style={styles.coreQuickRow}>
-                <Pressable
-                  onPress={() => pushRoute(router, "/real-life")}
-                  style={({ pressed }) => [
-                    styles.coreQuickAction,
-                    stackActions && styles.coreQuickStacked,
-                    pressed && styles.pressed,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel={t("today.open_emergency")}
-                >
-                  <Text style={styles.coreQuickTitle}>{t("today.emergency_title")}</Text>
-                  <Text style={styles.coreQuickSub}>
-                    {t("today.emergency_subtitle")}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => pushRoute(router, "/mistake-coach")}
-                  style={({ pressed }) => [
-                    styles.coreQuickAction,
-                    stackActions && styles.coreQuickStacked,
-                    pressed && styles.pressed,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel={t("today.open_mistake_coach")}
-                >
-                  <Text style={styles.coreQuickTitle}>{t("today.mistake_dna")}</Text>
-                  <Text style={styles.coreQuickSub}>
-                    {state.mistakeFocus
-                      ? t("today.mistake_today", { mistake: state.mistakeFocus.label })
-                      : t("today.mistake_locked")}
-                  </Text>
-                </Pressable>
-              </View>
+
             </View>
           </Animated.View>
         ) : !planLoadFailed && state.planIsComplete ? (
           <Animated.View
-            entering={FadeInDown.duration(420)}
+            entering={reduceMotion ? undefined : FadeInDown.duration(420)}
             style={styles.planDone}
           >
             <Text style={styles.planDoneEmoji}>🎉</Text>
@@ -589,7 +566,7 @@ export default function Today() {
           // 2026-05-24 — Empty state. Plan hazır değil, "yeni başladın" hissi.
           // Tek CTA: Akış'ı aç. Sertbir hata göstermeyiz; nazikçe yönlendiririz.
           <Animated.View
-            entering={FadeInDown.duration(420)}
+            entering={reduceMotion ? undefined : FadeInDown.duration(420)}
             style={styles.emptyState}
           >
             <Text style={styles.emptyTitle} accessibilityRole="header">
@@ -625,7 +602,7 @@ export default function Today() {
         {/* Tek satır banner — priority queue (streak risk > erozyon) */}
         {/* Banner stagger: hero ~420ms → banners drift in 120/180/240/300/360. */}
         {state.streakAtRisk ? (
-          <Animated.View entering={FadeInDown.delay(120).duration(360)}>
+          <Animated.View entering={reduceMotion ? undefined : FadeInDown.delay(120).duration(360)}>
             <View style={styles.warningBanner}>
               <Icon name="streak" size={14} color={tokens.semantic.warning} />
               <Text style={styles.warningText}>
@@ -639,7 +616,7 @@ export default function Today() {
             <StreakRescueButton missedYesterday={state.streakMissedYesterday} />
           </Animated.View>
         ) : state.erosionDecay > 0 ? (
-          <Animated.View entering={FadeInDown.delay(120).duration(360)}>
+          <Animated.View entering={reduceMotion ? undefined : FadeInDown.delay(120).duration(360)}>
             <View style={styles.erosionBanner}>
               <View style={styles.erosionLabelRow}>
                 <Icon
@@ -664,17 +641,52 @@ export default function Today() {
           </Animated.View>
         ) : null}
 
-        <Animated.View entering={FadeInDown.delay(150).duration(360)}>
+        <Animated.View entering={reduceMotion ? undefined : FadeInDown.delay(150).duration(360)}>
           <DailyWordsCard />
         </Animated.View>
 
+        <Text accessibilityRole="header" style={styles.sectionTitle}>{t("today.practice_tools")}</Text>
+              <View style={styles.coreQuickRow}>
+                <Pressable
+                  onPress={() => pushRoute(router, "/real-life")}
+                  style={({ pressed }) => [
+                    styles.coreQuickAction,
+                    stackActions && styles.coreQuickStacked,
+                    pressed && styles.pressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("today.open_emergency")}
+                >
+                  <Text style={styles.coreQuickTitle}>{t("today.emergency_title")}</Text>
+                  <Text style={styles.coreQuickSub}>
+                    {t("today.emergency_subtitle")}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => pushRoute(router, "/mistake-coach")}
+                  style={({ pressed }) => [
+                    styles.coreQuickAction,
+                    stackActions && styles.coreQuickStacked,
+                    pressed && styles.pressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("today.open_mistake_coach")}
+                >
+                  <Text style={styles.coreQuickTitle}>{t("today.mistake_dna")}</Text>
+                  <Text style={styles.coreQuickSub}>
+                    {state.mistakeFocus
+                      ? t("today.mistake_today", { mistake: state.mistakeFocus.label })
+                      : t("today.mistake_locked")}
+                  </Text>
+                </Pressable>
+              </View>
         {/* 2×2 ACTION GRID — 4 hızlı eylem her zaman görünür.
             Önceki "banner cap 2" 3 ayrı dikey kart üretiyordu (vocab/surprise/
             daily) + 1 diary banner. Şimdi grid: kullanıcı her zaman 4 seçenek
             görür, ilgili olan rozet (sayı / ✓) gösterir. Daha az dikey scroll,
             daha okunaklı hierarchy. */}
         <Animated.View
-          entering={FadeInDown.delay(180).duration(360)}
+          entering={reduceMotion ? undefined : FadeInDown.delay(180).duration(360)}
           style={styles.tileGrid}
         >
           <Pressable
@@ -836,7 +848,7 @@ export default function Today() {
         </Animated.View>
 
         {state.mistakeFocus && (
-          <Animated.View entering={FadeInDown.delay(240).duration(360)}>
+          <Animated.View entering={reduceMotion ? undefined : FadeInDown.delay(240).duration(360)}>
             <Pressable
               onPress={() => pushRoute(router, "/mistake-coach")}
               style={({ pressed }) => [
@@ -869,7 +881,7 @@ export default function Today() {
             mı bilgisinden gelir. Local profile.current_streak fallback olarak
             kullanılır (gerçek günlük completion verisi yoksa). */}
         <Animated.View
-          entering={FadeInDown.delay(280).duration(360)}
+          entering={reduceMotion ? undefined : FadeInDown.delay(280).duration(360)}
           style={styles.weeklyCard}
         >
           <View style={styles.weeklyHeader}>
@@ -895,7 +907,7 @@ export default function Today() {
         </Animated.View>
 
         {/* "Akış'ta keşfet" CTA — kullanıcı plan dışı bir şey istiyorsa */}
-        <Animated.View entering={FadeInDown.delay(380).duration(360)}>
+        <Animated.View entering={reduceMotion ? undefined : FadeInDown.delay(380).duration(360)}>
           <Pressable
             onPress={() => pushRoute(router, "/home")}
             style={({ pressed }) => [
@@ -922,7 +934,7 @@ export default function Today() {
             Aktif grant varsa "Bugün Pro açık ✓" satırı göster (CTA değil,
             durum bildirimi). Premium (RC) kullanıcıya hiçbir şey gösterme. */}
         {state.rewardedActive && state.rewardedExpiresAt ? (
-          <Animated.View entering={FadeInDown.delay(440).duration(360)}>
+          <Animated.View entering={reduceMotion ? undefined : FadeInDown.delay(440).duration(360)}>
             <View style={styles.rewardedActive}>
               <Icon
                 name="checkmark"
@@ -937,7 +949,7 @@ export default function Today() {
             </View>
           </Animated.View>
         ) : !state.isPremiumActive ? (
-          <Animated.View entering={FadeInDown.delay(440).duration(360)}>
+          <Animated.View entering={reduceMotion ? undefined : FadeInDown.delay(440).duration(360)}>
             <Pressable
               onPress={() => void handleWatchRewardedAd()}
               disabled={rewardedLoading}
@@ -1015,7 +1027,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   greeting: {
-    fontSize: 22,
+    fontSize: 27,
+    fontFamily: tokens.font.display,
     fontWeight: tokens.weight.black,
     color: tokens.text.primary,
     letterSpacing: -0.6,
@@ -1039,12 +1052,15 @@ const styles = StyleSheet.create({
   },
 
   scroll: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingBottom: 28,
-    gap: 12,
+    gap: 16,
   },
   pressed: { opacity: 0.86, transform: [{ scale: 0.98 }] },
 
+  planStrip: { paddingVertical: 4, gap: 6 },
+  planTime: { fontSize: 12, color: tokens.text.secondary },
+  sectionTitle: { fontSize: 19, fontFamily: tokens.font.display, color: tokens.text.primary, fontWeight: tokens.weight.bold, marginTop: 6 },
   coreFrame: {
     borderRadius: tokens.radius.lg,
     backgroundColor: tokens.bg.surfaceContainer,
@@ -1078,7 +1094,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   coreTitle: {
-    fontSize: 24,
+    fontSize: 28,
     fontWeight: tokens.weight.black,
     color: tokens.text.primary,
     fontFamily: tokens.font.display,
@@ -1368,10 +1384,11 @@ const styles = StyleSheet.create({
   //   • Inner highlight top edge (Apple HIG bevel)
   //   • Inner radial-style accent blob (alt sağ köşede color tint)
   tile: {
-    flexBasis: "48%",
+    flexBasis: "46%",
     flexGrow: 1,
-    aspectRatio: 1,
-    backgroundColor: tokens.bg.surfaceContainerHigh,
+    minHeight: 124,
+    gap: 14,
+    backgroundColor: tokens.bg.surfaceContainer,
     borderWidth: 1,
     borderColor: tokens.border.outlineVariant,
     borderRadius: 22,
@@ -1381,9 +1398,9 @@ const styles = StyleSheet.create({
     position: "relative",
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 12,
-    elevation: 8,
+    shadowOpacity: 0.07,
+    shadowRadius: 6,
+    elevation: 1,
   },
   tileExpanded: {
     flexBasis: "100%",

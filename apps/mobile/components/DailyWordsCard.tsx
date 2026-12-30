@@ -115,9 +115,9 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     paddingHorizontal: 16,
     borderRadius: tokens.radius.lg,
-    borderWidth: 1.5,
-    borderColor: tokens.brand.primary,
-    backgroundColor: tokens.brand.primarySoft,
+    borderWidth: 1,
+    borderColor: tokens.border.outlineVariant,
+    backgroundColor: tokens.bg.surfaceContainer,
   },
   cardDone: {
     borderColor: tokens.brand.tertiary,
@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: tokens.bg.surfaceContainer,
+    backgroundColor: tokens.brand.primarySoft,
   },
   text: { flex: 1, gap: 2 },
   eyebrow: {

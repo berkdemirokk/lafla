@@ -1,4 +1,4 @@
-import { AccessibilityInfo, ScrollView } from "react-native";
+import { AccessibilityInfo, ScrollView, StyleSheet } from "react-native";
 import { act } from "react-test-renderer";
 
 const mockBack = jest.fn();
@@ -16,6 +16,9 @@ jest.mock("expo-router", () => ({
     const React = require("react");
     React.useEffect(cb, []);
   },
+}));
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true, default: () => ({ width: 320, height: 568, scale: 2, fontScale: 2.25 }),
 }));
 jest.mock("expo-haptics", () => ({
   selectionAsync: jest.fn(async () => {}),
@@ -276,4 +279,29 @@ describe("app/daily-words", () => {
     await flush();
     expect(hasText(r, "word0")).toBe(true);
   });
+});
+
+it("connects the learn and recall stages and provides a spoken correction before continuing", async () => {
+  const screen = await toCheckPhase();
+  const track = screen.root.findAll(n => n.props.accessibilityRole === "progressbar" && n.props.accessibilityLabel === t("dailyWords.check_stage"))[0];
+  expect(track?.props.accessibilityValue).toMatchObject({ now: 10, max: 20 });
+  const word = texts(screen).find(s => /^kelime\d+$/.test(s))!.replace("kelime", "word");
+  await answerCurrent(screen, false);
+  expect(hasText(screen, t("exercise.correct_answer", { answer: word }))).toBe(true);
+  expect(hasLabel(screen, t("dailyWords.listen", { word }))).toBe(true);
+  await press(screen, t("dailyWords.listen", { word }));
+  expect(require("../../lib/tts").speak).toHaveBeenCalledWith(word);
+});
+
+
+it("stacks the practice header at 225% text size and preserves a recommended 44pt back target", async () => {
+  mockToday();
+  const r = await render(<DailyWordsScreen />);
+  await flush();
+  const row = r.root.findAll(n => n.props.testID === "daily-words-header-row")[0]!;
+  expect(StyleSheet.flatten(row.props.style).flexDirection).toBe("column");
+  const back = r.root.findAll(n => n.props.accessibilityLabel === t("common.back") && n.props.accessibilityRole === "button")[0]!;
+  const style = StyleSheet.flatten(back.props.style);
+  expect(style.minHeight).toBeGreaterThanOrEqual(44);
+  expect(style.minWidth).toBeGreaterThanOrEqual(44);
 });

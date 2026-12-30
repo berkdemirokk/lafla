@@ -5,7 +5,7 @@
 // Premium polish (Reanimated 3.17):
 //   - PhaseShell wraps each phase render and cross-fades on phase change
 //     (180ms fade-out, 220ms fade-in, 8px translateY).
-//   - PhaseDot animates between pending/active/done states smoothly.
+//   - A shared, labelled learning progress track shows the actual phase.
 //   - SETUP: vocab hero stacks in with a spring entrance on each step;
 //     "Hazırım" CTA breathes a soft pink halo until the user taps it.
 //   - SCENE: first time the user enters the scene phase, a brief overlay
@@ -29,6 +29,7 @@ import {
   Platform,
   ScrollView,
   Share,
+  useWindowDimensions,
 } from "react-native";
 import Animated, {
   Easing,
@@ -50,6 +51,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useTranslation } from "../../lib/i18n";
 import { useReduceMotionPreference } from "../../lib/use-reduce-motion-preference";
 
+import { LearningProgress } from "../../components/LearningProgress";
+import { ScenarioAccess } from "../../components/ScenarioAccess";
 import { Button } from "../../components/Button";
 import { SpeakerButton } from "../../components/SpeakerButton";
 import { RoleplayChat } from "../../components/exercises/RoleplayChat";
@@ -97,7 +100,6 @@ import {
   incrementPlanProgress,
 } from "../../lib/daily-plan";
 import {
-  shouldGatePaywall,
   incrementFreeTier,
 } from "../../lib/free-tier";
 import { recordSceneCompletion } from "../../lib/scene-history";
@@ -236,6 +238,17 @@ function getNextPhase(
 }
 
 export default function ScenarioScreen() {
+  const { id, intro } = useLocalSearchParams<{ id: string; intro?: string }>();
+  const scenario = id ? getScenario(id) : null;
+  const key = `${id ?? ""}:${intro ?? ""}`;
+  if (!scenario || intro === "true") return <ScenarioPractice key={key} />;
+  return <ScenarioAccess key={key} scenarioId={scenario.id}><ScenarioPractice /></ScenarioAccess>;
+}
+
+function ScenarioPractice() {
+  const { width, fontScale } = useWindowDimensions();
+  const stackHeader = width < 350 || fontScale >= 1.3;
+  const reduceMotion = useReduceMotionPreference();
   const { id, intro } = useLocalSearchParams<{
     id: string;
     intro?: string;
@@ -425,32 +438,6 @@ export default function ScenarioScreen() {
     }).catch(() => {});
   }, [phase, scenario]);
 
-  // 2026-05-21 — Free-tier paywall gate.
-  // intro (force-first Match) → her zaman geç, ilk değer öncesi paywall yok
-  // Premium → geç
-  // Free quota dolduysa → /paywall'a redirect
-  // Gate check FIRST_RENDER'da, scenario hidden olur.
-  useEffect(() => {
-    if (!scenario || isIntro) return;
-    let cancelled = false;
-    (async () => {
-      const gated = await shouldGatePaywall().catch(() => false);
-      // 2026-05-25 (B-PAY-9) — Async navigation race koruması; başka bir
-      // path (örn. hard-mode tap) önce paywall'a yönlendirdiyse ya da
-      // component unmount olduysa duplicate replace etme.
-      if (cancelled || paywallNavRef.current) return;
-      if (gated) {
-        paywallNavRef.current = true;
-        void trackEvent("paywall_triggered_by_free_quota", {
-          scenario_id: scenario.id,
-        }).catch(() => {});
-        replaceRoute(router, "/paywall?from=quota");
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [scenario, isIntro, router]);
   const [unlockedToast, setUnlockedToast] = useState<AchievementDef | null>(null);
   const [unlockQueue, setUnlockQueue] = useState<AchievementDef[]>([]);
   // 2026-05-24 — Streak milestone modal state. streak_7, streak_30, streak_100
@@ -484,12 +471,12 @@ export default function ScenarioScreen() {
 
   // Trigger the scene intro overlay the first time scene phase is reached.
   useEffect(() => {
-    if (phase !== "scene" || sceneIntroShownRef.current) return;
+    if (phase !== "scene" || sceneIntroShownRef.current || reduceMotion) return;
     sceneIntroShownRef.current = true;
     setShowSceneIntro(true);
     const t = setTimeout(() => setShowSceneIntro(false), 1200);
     return () => clearTimeout(t);
-  }, [phase]);
+  }, [phase, reduceMotion]);
 
   // When verdict reached, persist + evaluate achievements
   useEffect(() => {
@@ -936,7 +923,7 @@ export default function ScenarioScreen() {
         style={styles.flex}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <View style={styles.header}>
+        <View style={[styles.header, stackHeader && styles.headerStacked]}>
           <Pressable
             onPress={handleExit}
             style={styles.exitBtn}
@@ -945,45 +932,11 @@ export default function ScenarioScreen() {
           >
             <BackLabel style={styles.exitText}>{t("common.back")}</BackLabel>
           </Pressable>
-          {/* 2026-05-24 — 7-fazlı yeni akışı 4 dot'a kondense ettik
-              (kullanıcıya 7 dot karıştırır):
-                Dot 1 (Kurulum): setup + setup-extra
-                Dot 2 (Alıştırma): drill + pre-scene
-                Dot 3 (Sahne): scene
-                Dot 4 (Bitiş): recall + verdict */}
-          <View
-            style={styles.phaseDots}
-            accessible
-            accessibilityRole="progressbar"
-            accessibilityLabel={t("scenario.progress_label")}
-            accessibilityValue={{ min: 1, max: 4, ...phaseProgress }}
-          >
-            <PhaseDot
-              active={phase === "setup" || phase === "setup-extra"}
-              done={
-                phase === "drill" ||
-                phase === "pre-scene" ||
-                phase === "scene" ||
-                phase === "recall" ||
-                phase === "verdict"
-              }
-            />
-            <PhaseDot
-              active={phase === "drill" || phase === "pre-scene"}
-              done={
-                phase === "scene" || phase === "recall" || phase === "verdict"
-              }
-            />
-            <PhaseDot
-              active={phase === "scene"}
-              done={phase === "recall" || phase === "verdict"}
-            />
-            <PhaseDot
-              active={phase === "recall" || phase === "verdict"}
-              done={false}
-            />
-          </View>
-          <View style={styles.spacer} />
+          <Text style={[styles.sessionTitle, stackHeader && styles.sessionTitleStacked]} accessibilityRole="header">{scenario.title.replace(/\n/g, " ")}</Text>
+        </View>
+        <View style={styles.sessionProgress}>
+          <LearningProgress label={t("scenario.progress_label")} detail={phaseProgress.text}
+            current={phase === "verdict" ? 4 : phaseProgress.now - 1} total={4} />
         </View>
 
         {/* PhaseShell cross-fades between phase renders so the swap from
@@ -1315,10 +1268,16 @@ function PhaseShell({
   children: React.ReactNode;
   style?: object;
 }) {
-  const opacity = useSharedValue(0);
-  const translateY = useSharedValue(8);
+  const reduceMotion = useReduceMotionPreference();
+  const opacity = useSharedValue(reduceMotion ? 1 : 0);
+  const translateY = useSharedValue(reduceMotion ? 0 : 8);
 
   useEffect(() => {
+    if (reduceMotion) {
+      cancelAnimation(opacity); cancelAnimation(translateY);
+      opacity.value = 1; translateY.value = 0;
+      return;
+    }
     opacity.value = withSequence(
       withTiming(0, {
         duration: 180,
@@ -1337,7 +1296,7 @@ function PhaseShell({
       cancelAnimation(opacity);
       cancelAnimation(translateY);
     };
-  }, [phaseKey, opacity, translateY]);
+  }, [phaseKey, opacity, translateY, reduceMotion]);
 
   const animStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,
@@ -1513,57 +1472,6 @@ function DrillRenderer({
 }
 
 // ============================================================
-// PhaseDot — animated progress indicator
-// ============================================================
-
-// Dot transitions smoothly between three visual states:
-//   - pending: dim grey base layer only
-//   - active:  brand-pink layer at full opacity, scaleY 1.4 (thicker bar)
-//   - done:    brand-pink-dim layer at full opacity
-// The base styles supply the pending colour; two absolute layers fade in
-// over the top for done/active so we avoid the snappy "swap" look that
-// non-animated style toggles produce.
-function PhaseDot({ active, done }: { active: boolean; done: boolean }) {
-  const activeProgress = useSharedValue(active ? 1 : 0);
-  const doneProgress = useSharedValue(done ? 1 : 0);
-
-  useEffect(() => {
-    activeProgress.value = withTiming(active ? 1 : 0, {
-      duration: 320,
-      easing: Easing.out(Easing.cubic),
-    });
-    doneProgress.value = withTiming(done ? 1 : 0, {
-      duration: 320,
-      easing: Easing.out(Easing.cubic),
-    });
-    return () => {
-      cancelAnimation(activeProgress);
-      cancelAnimation(doneProgress);
-    };
-  }, [active, done, activeProgress, doneProgress]);
-
-  const activeStyle = useAnimatedStyle(() => ({
-    opacity: activeProgress.value,
-    transform: [{ scaleY: 1 + activeProgress.value * 0.4 }],
-  }));
-  // Done layer fades when active overlays it so the active colour wins.
-  const doneStyle = useAnimatedStyle(() => ({
-    opacity: doneProgress.value * (1 - activeProgress.value),
-  }));
-
-  return (
-    <View style={phaseStyles.dot} importantForAccessibility="no">
-      <Animated.View
-        style={[phaseStyles.dotLayer, phaseStyles.dotDone, doneStyle]}
-      />
-      <Animated.View
-        style={[phaseStyles.dotLayer, phaseStyles.dotActive, activeStyle]}
-      />
-    </View>
-  );
-}
-
-// ============================================================
 // SetupView — vocab card with spring entrance + breathing CTA
 // ============================================================
 
@@ -1588,12 +1496,18 @@ function SetupView({
   // Spring-in entrance for the hero on every step. Re-mounts are forced
   // by the outer `key` (set on the SetupView call site) so this effect
   // runs cleanly for each vocab item rather than relying on dep tracking.
-  const heroOpacity = useSharedValue(0);
-  const heroTranslateY = useSharedValue(14);
-  const exampleOpacity = useSharedValue(0);
-  const exampleTranslateY = useSharedValue(10);
+  const reduceMotion = useReduceMotionPreference();
+  const heroOpacity = useSharedValue(reduceMotion ? 1 : 0);
+  const heroTranslateY = useSharedValue(reduceMotion ? 0 : 14);
+  const exampleOpacity = useSharedValue(reduceMotion ? 1 : 0);
+  const exampleTranslateY = useSharedValue(reduceMotion ? 0 : 10);
 
   useEffect(() => {
+    if (reduceMotion) {
+      cancelAnimation(heroOpacity); cancelAnimation(heroTranslateY); cancelAnimation(exampleOpacity); cancelAnimation(exampleTranslateY);
+      heroOpacity.value = 1; heroTranslateY.value = 0; exampleOpacity.value = 1; exampleTranslateY.value = 0;
+      return;
+    }
     heroOpacity.value = withTiming(1, {
       duration: 320,
       easing: Easing.out(Easing.cubic),
@@ -1623,6 +1537,7 @@ function SetupView({
     heroTranslateY,
     exampleOpacity,
     exampleTranslateY,
+    reduceMotion,
   ]);
 
   const heroStyle = useAnimatedStyle(() => ({
@@ -1942,8 +1857,10 @@ function VerdictView({
   // "Level achieved" pulse on the score card once the count-up finishes.
   // Only triggers at score ≥ 75 so it stays a meaningful reward rather
   // than a default flourish that fires every verdict.
+  const reduceMotion = useReduceMotionPreference();
   const pulse = useSharedValue(1);
   useEffect(() => {
+    if (reduceMotion) { cancelAnimation(pulse); pulse.value = 1; return; }
     if (assessment !== "goal_met") return;
     // Wait for the count-up to finish (≈900ms) before pulsing so the
     // user reads the final number first.
@@ -1957,7 +1874,7 @@ function VerdictView({
     return () => {
       cancelAnimation(pulse);
     };
-  }, [assessment, pulse]);
+  }, [assessment, pulse, reduceMotion]);
 
   const pulseStyle = useAnimatedStyle(() => ({
     transform: [{ scale: pulse.value }],
@@ -1965,7 +1882,7 @@ function VerdictView({
 
   // Confetti is rare and rewarding — only at ≥90. We seed five emojis
   // with randomized horizontal offset, delay, drift, and final translateY.
-  const showConfetti = assessment === "goal_met";
+  const showConfetti = !reduceMotion && assessment === "goal_met";
 
   // 2026-05-20 — switch-trigger #3: CEFR delta animation.
   // recordCefrProgress sahne sonunda çağrılır → before/after döner.
@@ -2039,40 +1956,29 @@ function VerdictView({
         </Text>
       </Animated.View>
 
-      {/* CEFR delta — switch-trigger #3.
-          Türk öğrencisinin YDS/IELTS dünyasından geldiği için CEFR
-          ölçeği = anladığı dil. "B1+0.32 → B1+0.36" şeklinde fractional
-          ilerleme + "B2'ye N sahne kaldı" mikro mesajı. */}
-      {cefrDelta && displayedProgress !== null && (
-        <View style={verdictStyles.cefrCard}>
-          <Text style={verdictStyles.cefrLabel}>
-            {cefrDelta.bumped
-              ? t("scenario.verdict.level_up")
-              : t("scenario.verdict.progress")}
+      {topMistakes.length > 0 && (
+        <View style={verdictStyles.feedbackPremium}>
+          <Text style={verdictStyles.feedbackPremiumLabel}>
+            {t("scenario.verdict.focus")}
           </Text>
-          <Text style={verdictStyles.cefrValue}>
-            {cefrDelta.bumped
-              ? `${cefrDelta.fromLevel} → ${cefrDelta.toLevel}`
-              : `${cefrDelta.toLevel}+${displayedProgress.toFixed(2)}`}
-          </Text>
-          <Text style={verdictStyles.cefrSub}>
-            {cefrDelta.bumped
-              ? t("scenario.verdict.level_first_step", { level: cefrDelta.toLevel })
-              : cefrDelta.toLevel === "C2"
-                ? t("scenario.verdict.c2_mastery")
-                : t("scenario.verdict.scenes_to_next", {
-                    level: nextLevelLabel(cefrDelta.toLevel),
-                    count: String(cefrDelta.scenesToNext),
-                  })}
-          </Text>
+          {topMistakes.map((m, i) => (
+            <View key={i} style={verdictStyles.mistakeRow}>
+              <Text style={verdictStyles.mistakeReason}>
+                {locale === "tr" ? m.reason_tr : t("learning.mistake_fallback_en")}
+              </Text>
+              <View style={verdictStyles.mistakeFix}>
+                <Text style={verdictStyles.mistakeWrong}>✗ {m.matched}</Text>
+                <Text style={verdictStyles.mistakeRight}>✓ {m.correct_example}</Text>
+              </View>
+              <Pressable onPress={() => void speak(m.correct_example).catch(() => {})}
+                style={verdictStyles.focusListen} accessibilityRole="button"
+                accessibilityLabel={t("scenario.verdict.listen_focus")}>
+                <Text style={verdictStyles.takeawayListen}>{t("scenario.verdict.listen_focus")}</Text>
+              </Pressable>
+            </View>
+          ))}
         </View>
       )}
-
-      <View style={verdictStyles.metaRow}>
-        <View style={verdictStyles.metaPill}>
-          <Text style={verdictStyles.metaText}>{scenario.title}</Text>
-        </View>
-      </View>
 
       {coachTurns.length > 0 && (
         <View style={verdictStyles.takeawayCard}>
@@ -2135,24 +2041,40 @@ function VerdictView({
         </Text>
       )}
 
-      {topMistakes.length > 0 && (
-        <View style={verdictStyles.feedbackPremium}>
-          <Text style={verdictStyles.feedbackPremiumLabel}>
-            {t("scenario.verdict.focus")}
+      {/* CEFR delta — switch-trigger #3.
+          Türk öğrencisinin YDS/IELTS dünyasından geldiği için CEFR
+          ölçeği = anladığı dil. "B1+0.32 → B1+0.36" şeklinde fractional
+          ilerleme + "B2'ye N sahne kaldı" mikro mesajı. */}
+      {cefrDelta && displayedProgress !== null && (
+        <View style={verdictStyles.cefrCard}>
+          <Text style={verdictStyles.cefrLabel}>
+            {cefrDelta.bumped
+              ? t("scenario.verdict.level_up")
+              : t("scenario.verdict.progress")}
           </Text>
-          {topMistakes.map((m, i) => (
-            <View key={i} style={verdictStyles.mistakeRow}>
-              <Text style={verdictStyles.mistakeReason}>
-                {locale === "tr" ? m.reason_tr : t("learning.mistake_fallback_en")}
-              </Text>
-              <View style={verdictStyles.mistakeFix}>
-                <Text style={verdictStyles.mistakeWrong}>✗ {m.matched}</Text>
-                <Text style={verdictStyles.mistakeRight}>✓ {m.correct_example}</Text>
-              </View>
-            </View>
-          ))}
+          <Text style={verdictStyles.cefrValue}>
+            {cefrDelta.bumped
+              ? `${cefrDelta.fromLevel} → ${cefrDelta.toLevel}`
+              : `${cefrDelta.toLevel}+${displayedProgress.toFixed(2)}`}
+          </Text>
+          <Text style={verdictStyles.cefrSub}>
+            {cefrDelta.bumped
+              ? t("scenario.verdict.level_first_step", { level: cefrDelta.toLevel })
+              : cefrDelta.toLevel === "C2"
+                ? t("scenario.verdict.c2_mastery")
+                : t("scenario.verdict.scenes_to_next", {
+                    level: nextLevelLabel(cefrDelta.toLevel),
+                    count: String(cefrDelta.scenesToNext),
+                  })}
+          </Text>
         </View>
       )}
+
+      <View style={verdictStyles.metaRow}>
+        <View style={verdictStyles.metaPill}>
+          <Text style={verdictStyles.metaText}>{scenario.title}</Text>
+        </View>
+      </View>
 
       <View style={verdictStyles.footer}>
         {progressSaveStatus === "saved" && (
@@ -2429,20 +2351,16 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 12,
   },
-  exitBtn: { width: 70 },
+  headerStacked: { flexDirection: "column", alignItems: "stretch" },
+  sessionTitleStacked: { flex: 0 },
+  exitBtn: { minWidth: 44, minHeight: 44, justifyContent: "center", paddingRight: 14 },
+  sessionTitle: { fontSize: 17, fontWeight: tokens.weight.bold, color: tokens.text.primary, flex: 1 },
+  sessionProgress: { paddingHorizontal: 20, paddingBottom: 10 },
   exitText: {
     color: tokens.text.secondary,
     fontSize: 14,
     fontWeight: tokens.weight.semibold,
   },
-  phaseDots: {
-    flex: 1,
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    gap: 8,
-  },
-  spacer: { width: 70 },
   sceneWrap: {
     flex: 1,
     paddingHorizontal: 16,
@@ -2561,30 +2479,6 @@ const styles = StyleSheet.create({
   },
 });
 
-const phaseStyles = StyleSheet.create({
-  dot: {
-    width: 24,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: tokens.bg.surfaceContainerHigh,
-    overflow: "hidden",
-  },
-  dotLayer: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderRadius: 2,
-  },
-  dotActive: {
-    backgroundColor: tokens.brand.primary,
-  },
-  dotDone: {
-    backgroundColor: tokens.brand.primaryFixed,
-  },
-});
-
 const setupStyles = StyleSheet.create({
   content: {
     flexGrow: 1,
@@ -2621,10 +2515,10 @@ const setupStyles = StyleSheet.create({
   },
   hero: {
     backgroundColor: tokens.brand.primarySoft,
-    borderWidth: 2,
-    borderColor: tokens.brand.primary,
-    borderRadius: tokens.radius.base,
-    padding: 32,
+    borderWidth: 1,
+    borderColor: tokens.border.outlineVariant,
+    borderRadius: tokens.radius.lg,
+    padding: 24,
     alignItems: "center",
     marginBottom: tokens.spacing.md,
   },
@@ -2635,6 +2529,8 @@ const setupStyles = StyleSheet.create({
     marginBottom: 14,
   },
   word: {
+    flexShrink: 1,
+    fontFamily: tokens.font.display,
     fontSize: 32,
     fontWeight: tokens.weight.black,
     color: tokens.text.primary,
@@ -2817,10 +2713,10 @@ const verdictStyles = StyleSheet.create({
   scoreCard: {
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: tokens.brand.secondary,
-    paddingHorizontal: 36,
-    paddingTop: 40,
-    paddingBottom: 24,
+    width: "100%",
+    backgroundColor: tokens.bg.surfaceContainer,
+    paddingHorizontal: 20,
+    paddingVertical: 24,
     minHeight: 120,
     borderRadius: tokens.radius.lg,
     marginBottom: tokens.spacing.md,
@@ -2829,12 +2725,12 @@ const verdictStyles = StyleSheet.create({
     // "Skor kartı havada lebeliyor" hissi — verdict en kritik psikolojik
     // moment, premium tactile feedback gerek.
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.06)",
+    borderColor: tokens.border.outlineVariant,
     shadowColor: "#000000",
     shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.45,
-    shadowRadius: 18,
-    elevation: 10,
+    shadowOpacity: 0.07,
+    shadowRadius: 6,
+    elevation: 1,
     position: "relative",
     overflow: "hidden",
   },
@@ -2850,19 +2746,15 @@ const verdictStyles = StyleSheet.create({
     borderTopRightRadius: tokens.radius.lg,
   },
   scoreLabel: {
-    color: tokens.text.secondaryFixedDim,
+    color: tokens.text.secondary,
     fontSize: 12,
     fontWeight: tokens.weight.bold,
     letterSpacing: 1.4,
-    position: "absolute",
-    top: 8,
-    left: 0,
-    right: 0,
     textAlign: "center",
   },
   scoreResult: {
     fontSize: 30,
-    color: tokens.brand.primary,
+    color: tokens.text.primary,
     fontWeight: tokens.weight.black,
     fontFamily: tokens.font.display,
     textAlign: "center",
@@ -3020,6 +2912,7 @@ const verdictStyles = StyleSheet.create({
     color: tokens.text.primary,
     lineHeight: 18,
   },
+  focusListen: { minHeight: 44, alignSelf: "flex-start", justifyContent: "center" },
   feedbackPremium: {
     width: "100%",
     padding: 14,

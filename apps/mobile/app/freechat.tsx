@@ -77,6 +77,9 @@ export default function FreechatScreen() {
   const [input, setInput] = useState("");
   const [userTurnCount, setUserTurnCount] = useState(0);
   const [premium, setPremium] = useState(false);
+  const sessionUser = session?.user?.id;
+  const [quotaUser, setQuotaUser] = useState<string>();
+  const quotaReady = !sessionLoading && !!sessionUser && quotaUser === sessionUser;
   const [crisisModalVisible, setCrisisModalVisible] = useState(false);
   const scrollRef = useRef<ScrollView | null>(null);
   const conversationStateRef = useRef(createConversationState(prompt));
@@ -102,6 +105,7 @@ export default function FreechatScreen() {
       if (!cancelled) {
         setPremium(isPrem);
         setUserTurnCount(localTurns);
+        setQuotaUser(session.user.id);
       }
     };
     refresh();
@@ -128,13 +132,13 @@ export default function FreechatScreen() {
     return () => clearTimeout(t);
   }, [lines.length]);
 
-  const limitHit = !premium && userTurnCount >= FREE_CHAT_FREE_TURN_LIMIT;
+  const limitHit = quotaReady && !premium && userTurnCount >= FREE_CHAT_FREE_TURN_LIMIT;
 
   const [loading, setLoading] = useState(false);
 
   const sendUserTurn = async () => {
     const text = input.trim();
-    if (!text || limitHit || loading || sendingRef.current) return;
+    if (!text || !quotaReady || limitHit || loading || sendingRef.current) return;
     sendingRef.current = true;
     setLoading(true);
     try {
@@ -287,7 +291,7 @@ export default function FreechatScreen() {
         </Pressable>
         <Text style={styles.title}>{t("freechat.title")}</Text>
         <View style={styles.headerRight}>
-          {!premium && (
+          {quotaReady && !premium && (
             <Text style={styles.turnCounter}>
               {userTurnCount} / {FREE_CHAT_FREE_TURN_LIMIT}
             </Text>
@@ -311,7 +315,7 @@ export default function FreechatScreen() {
         </ScrollView>
 
         {/* Paywall gate OR input */}
-        {!premium && userTurnCount >= FREE_CHAT_FREE_TURN_LIMIT ? (
+        {limitHit ? (
           <View style={styles.paywallBox}>
             <Text style={styles.paywallTitle}>{t("freechat.limit_title")}</Text>
             <Text style={styles.paywallSub}>
@@ -334,29 +338,29 @@ export default function FreechatScreen() {
               value={input}
               onChangeText={setInput}
               maxLength={600}
-              placeholder={loading ? t("freechat.replying") : t("freechat.write_placeholder")}
+              placeholder={!quotaReady ? t("common.loading") : loading ? t("freechat.replying") : t("freechat.write_placeholder")}
               placeholderTextColor={tokens.text.tertiary}
               autoCapitalize="sentences"
               autoCorrect
               returnKeyType="send"
               onSubmitEditing={sendUserTurn}
-              editable={!limitHit && !loading}
+              editable={quotaReady && !limitHit && !loading}
               accessibilityLabel={t("freechat.message_label")}
               accessibilityHint={t("freechat.message_hint")}
             />
             <Pressable
               onPress={sendUserTurn}
-              disabled={!input.trim() || limitHit || loading}
+              disabled={!quotaReady || !input.trim() || limitHit || loading}
               style={({ pressed }) => [
                 styles.sendBtn,
-                (!input.trim() || limitHit || loading) &&
+                (!quotaReady || !input.trim() || limitHit || loading) &&
                   styles.sendBtnDisabled,
                 pressed && styles.sendBtnPressed,
               ]}
               accessibilityRole="button"
               accessibilityLabel={t("freechat.send")}
               accessibilityState={{
-                disabled: !input.trim() || limitHit || loading,
+                disabled: !quotaReady || !input.trim() || limitHit || loading,
                 busy: loading,
               }}
             >

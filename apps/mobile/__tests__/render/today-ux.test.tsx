@@ -13,7 +13,7 @@ jest.mock("expo-router", () => ({
   useFocusEffect: (cb: () => void | (() => void)) => require("react").useEffect(cb, [cb]),
 }));
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
-  __esModule: true, default: () => ({ width: 320, height: 568, scale: 2, fontScale: 1.6 }),
+  __esModule: true, default: () => ({ width: 320, height: 568, scale: 2, fontScale: 2.25 }),
 }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: require("react-native").View }));
 jest.mock("expo-image", () => ({ Image: require("react-native").View }));
@@ -121,4 +121,17 @@ it("uses full-width expandable tools at narrow width and large text", async () =
   expect(style.minHeight).toBeGreaterThanOrEqual(120);
   await press(screen, t("today.vocab_review"));
   expect(mockPush).toHaveBeenCalledWith("/review");
+});
+
+it("surfaces real plan completion before the next scene and leaves secondary practice available", async () => {
+  mockPlan.mockResolvedValue([scene, { ...scene, lessonId: "second-speaking", title: "İkinci sahne" }]);
+  mockSummary.mockResolvedValue({ ...summary, total: 2, completed: 1, completedLessonIds: [scene.lessonId] });
+  const screen = mounted = await render(<Today />);
+  await flush(10);
+  const progress = screen.root.findAll(n => n.props.accessibilityRole === "progressbar" && n.props.accessibilityLabel === t("today.plan_progress_label"))[0];
+  expect(progress?.props.accessibilityValue).toMatchObject({ now: 1, max: 2 });
+  expect(hasText(screen, t("today.practice_tools"))).toBe(true);
+  expect(hasLabel(screen, t("today.start_scene", { scene: "İkinci sahne" }))).toBe(true);
+  await press(screen, t("today.open_mistake_coach"));
+  expect(mockPush).toHaveBeenCalledWith("/mistake-coach");
 });

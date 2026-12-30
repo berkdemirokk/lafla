@@ -5,7 +5,7 @@
 // 3. Done: score, words go into the SRS review queue, streak counts.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
@@ -13,6 +13,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { BackLabel } from "../components/BackLabel";
 import { ThemedStatusBar } from "../components/ThemedStatusBar";
+import { LearningProgress } from "../components/LearningProgress";
 import { Button } from "../components/Button";
 import { AsyncScreenState, type AsyncScreenStatus } from "../components/AsyncScreenState";
 import { DailyWordsShareButton } from "../components/DailyWordsShareCard";
@@ -47,6 +48,8 @@ function shuffle<T>(items: T[]): T[] {
 export default function DailyWordsScreen() {
   const router = useRouter();
   const { t } = useTranslation();
+  const { width, fontScale } = useWindowDimensions();
+  const stackHeader = width < 350 || fontScale >= 1.3;
   const [status, setStatus] = useState<AsyncScreenStatus>("loading");
   const [words, setWords] = useState<DailyWord[]>([]);
   const [phase, setPhase] = useState<Phase>("learn");
@@ -172,6 +175,7 @@ export default function DailyWordsScreen() {
 
   const header = (
     <View style={styles.header}>
+      <View testID="daily-words-header-row" style={[styles.headerRow, stackHeader && styles.headerStacked]}>
       <Pressable
         onPress={() => router.back()}
         style={styles.headerSide}
@@ -181,12 +185,18 @@ export default function DailyWordsScreen() {
       >
         <BackLabel style={styles.backText}>{t("common.back")}</BackLabel>
       </Pressable>
-      <Text style={styles.headerTitle}>
+      <Text accessibilityRole="header" style={[styles.headerTitle, stackHeader && styles.headerTitleStacked]}>
         {phase === "check" ? t("dailyWords.check_title") : t("dailyWords.title")}
       </Text>
       <Text style={[styles.headerSide, styles.progress]}>
         {phase === "done" ? "" : `${idx + 1} / ${words.length}`}
       </Text>
+      </View>
+      {phase !== "done" && words.length > 0 && (
+        <LearningProgress label={t(phase === "learn" ? "dailyWords.learn_stage" : "dailyWords.check_stage")}
+          detail={t("dailyWords.session_progress", { current: String((phase === "check" ? words.length : 0) + idx + 1), total: String(words.length * 2) })}
+          current={(phase === "check" ? words.length : 0) + idx} total={words.length * 2} />
+      )}
     </View>
   );
 
@@ -209,7 +219,7 @@ export default function DailyWordsScreen() {
         <ThemedStatusBar />
         {header}
         <ScrollView contentContainerStyle={styles.doneWrap}>
-          <Text style={styles.doneEmoji}>🎯</Text>
+          <View style={styles.doneBadge}><Ionicons name="checkmark" size={32} color={tokens.semantic.onSuccessContainer} /></View>
           <Text style={styles.doneTitle}>{t("dailyWords.done_title")}</Text>
           <Text style={styles.doneScore} accessibilityLiveRegion="polite">
             {t("dailyWords.done_score", {
@@ -218,6 +228,8 @@ export default function DailyWordsScreen() {
             })}
           </Text>
           <Text style={styles.doneSub}>{t("dailyWords.done_body")}</Text>
+          <LearningProgress label={t("dailyWords.review_score")} detail={t("dailyWords.done_score", { correct: String(correctCount), total: String(words.length) })} current={correctCount} total={words.length} />
+          <Text accessibilityRole="header" style={styles.listHeading}>{t("dailyWords.review_list")}</Text>
           <View style={styles.wordList}>
             {words.map((w) => (
               <Pressable
@@ -276,6 +288,7 @@ export default function DailyWordsScreen() {
             <Text style={styles.cardTr}>{current.translation}</Text>
             {current.example ? (
               <View style={styles.exampleBox}>
+                <Text style={styles.questionHint}>{t("dailyWords.example_label")}</Text>
                 <Text style={styles.exampleEn}>{current.example}</Text>
                 {current.exampleTr ? (
                   <Text style={styles.exampleTr}>{current.exampleTr}</Text>
@@ -361,6 +374,19 @@ export default function DailyWordsScreen() {
             );
           })}
         </View>
+        {picked && (
+          <View style={[styles.feedback, picked === question.word.word ? styles.optionCorrect : styles.optionWrong]} accessibilityLiveRegion="polite">
+            <Text style={[styles.feedbackTitle, picked === question.word.word ? styles.optionTextCorrect : styles.optionTextWrong]}>
+              {picked === question.word.word ? t("exercise.correct") : t("exercise.correct_answer", { answer: question.word.word })}
+            </Text>
+            {question.word.example ? <Text style={styles.exampleEn}>{question.word.example}</Text> : null}
+            <Pressable style={styles.feedbackListen} onPress={() => void speak(question.word.word).catch(() => {})}
+              accessibilityRole="button" accessibilityLabel={t("dailyWords.listen", { word: question.word.word })}>
+              <Ionicons name="volume-high" size={22} color={tokens.brand.primary} />
+              <Text style={styles.listenText}>{t("dailyWords.listen", { word: question.word.word })}</Text>
+            </Pressable>
+          </View>
+        )}
         </View>
         <Button
           label={isLast ? t("dailyWords.finish") : t("common.continue")}
@@ -377,17 +403,18 @@ export default function DailyWordsScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: tokens.bg.app },
-  header: {
+  header: { paddingHorizontal: 20, paddingBottom: 12, gap: 12 },
+  headerRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 16,
     paddingTop: 8,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: tokens.border.light,
+    gap: 8,
+    minHeight: 44,
   },
-  headerSide: { minWidth: 72 },
+  headerStacked: { flexDirection: "column", alignItems: "stretch" },
+  headerTitleStacked: { textAlign: "left" },
+  headerSide: { flexShrink: 1, minWidth: 44, minHeight: 44, justifyContent: "center" },
   backText: {
     color: tokens.text.secondary,
     fontSize: 15,
@@ -396,7 +423,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     textAlign: "center",
     flexShrink: 1,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: tokens.weight.bold,
     color: tokens.text.primary,
   },
@@ -428,10 +455,10 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: tokens.border.outline,
     paddingHorizontal: 24,
-    paddingVertical: 32,
+    paddingVertical: 36,
     alignItems: "center",
     justifyContent: "center",
-    gap: 14,
+    gap: 18,
   },
   levelPill: {
     fontSize: 11,
@@ -439,7 +466,7 @@ const styles = StyleSheet.create({
     color: tokens.brand.tertiary,
     letterSpacing: 1,
   },
-  wordRowInline: { flexDirection: "row", alignItems: "center", gap: 10 },
+  wordRowInline: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: 10, minHeight: 44 },
   cardWord: {
     flexShrink: 1,
     fontSize: 34,
@@ -533,7 +560,12 @@ const styles = StyleSheet.create({
     paddingBottom: 48,
     gap: 10,
   },
-  doneEmoji: { fontSize: 48 },
+  doneBadge: { width: 72, height: 72, borderRadius: 36, backgroundColor: tokens.semantic.successContainer, alignItems: "center", justifyContent: "center" },
+  listHeading: { alignSelf: "stretch", fontSize: 18, fontWeight: tokens.weight.bold, color: tokens.text.primary, fontFamily: tokens.font.display, marginTop: 18 },
+  feedback: { padding: 16, borderWidth: 1, borderRadius: tokens.radius.base, gap: 8 },
+  feedbackTitle: { fontSize: 17, fontWeight: tokens.weight.bold },
+  feedbackListen: { flexDirection: "row", gap: 10, alignItems: "center", minHeight: 44 },
+  listenText: { color: tokens.brand.primary, fontWeight: tokens.weight.semibold, flexShrink: 1 },
   doneTitle: {
     fontSize: 26,
     fontWeight: tokens.weight.black,
