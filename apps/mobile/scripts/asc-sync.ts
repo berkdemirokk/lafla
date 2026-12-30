@@ -73,7 +73,7 @@ export const METADATA = {
   bundleId: "com.lafla.app",
   // Apple "App Store Connect" version string (CFBundleShortVersionString).
   // app.json'daki version ile aynı olmalı.
-  appStoreVersion: "1.0.7",
+  appStoreVersion: "1.0.8",
 
   // tr-TR primary
   tr: {
