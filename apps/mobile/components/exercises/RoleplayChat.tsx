@@ -421,6 +421,11 @@ export function RoleplayChat({
   // pronunciation is core to the product — users have to opt OUT, not in.
   const [muted, setMuted] = useState(false);
   const mutedRef = useRef(false);
+  const npcSpeechTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelPendingNpcSpeech = () => {
+    if (npcSpeechTimer.current !== null) clearTimeout(npcSpeechTimer.current);
+    npcSpeechTimer.current = null;
+  };
   // Pending reaction prefix queued by the last user turn. Consumed by the
   // auto-show effect and prepended onto the next NPC message rendered into
   // `shown`. We carry it as state (not a ref) so React re-runs the effect
@@ -446,8 +451,18 @@ export function RoleplayChat({
 
   useEffect(() => {
     mutedRef.current = muted;
-    if (muted) stopTts();
+    if (muted) {
+      cancelPendingNpcSpeech();
+      stopTts();
+    }
   }, [muted]);
+
+  // NPC cursor advancement is not a screen exit. Keep its queued utterance
+  // across that render, but never let it survive leaving this conversation.
+  useEffect(() => () => {
+    cancelPendingNpcSpeech();
+    stopTts();
+  }, []);
 
   // Hydrate voice input preference + STT availability probe. The order
   // matters: probe availability first, then read stored mode. If STT is
@@ -591,10 +606,11 @@ export function RoleplayChat({
         // Önceki versiyon sadece text geçiyordu — tts.ts'in pickVoiceId
         // fallback'i her NPC için vc_default kullanıyordu. Şimdi bundled
         // voice (vc_match / vc_friend / etc) doğru NPC için seçilir.
-        const t = setTimeout(() => {
-          if (!mutedRef.current) speak(last, { npcRole, setting });
+        cancelPendingNpcSpeech();
+        npcSpeechTimer.current = setTimeout(() => {
+          npcSpeechTimer.current = null;
+          if (!mutedRef.current) void speak(last, { npcRole, setting }).catch(() => {});
         }, 600);
-        return () => clearTimeout(t);
       }
     }
     // We intentionally exclude `shown` from deps — the effect already
@@ -749,7 +765,11 @@ export function RoleplayChat({
   //   The transcript-so-far is still committed if non-empty (more forgiving
   //   than throwing the user's words away if they stop early).
   const startVoiceCapture = () => {
-    if (!awaitingUserInput || recording) return;
+    if (!awaitingUserInput || recording || sttAbortRef.current) return;
+    // A learner can respond before the delayed opener plays. Do not feed
+    // our own synthetic voice into recognition or talk over their response.
+    cancelPendingNpcSpeech();
+    stopTts();
     setVoiceError(null);
     setInterimText("");
     interimTextRef.current = "";
@@ -910,6 +930,8 @@ export function RoleplayChat({
 
     if (submissionLockedRef.current) return;
     submissionLockedRef.current = true;
+    cancelPendingNpcSpeech();
+    stopTts();
 
     if (!firstResponseTrackedRef.current) {
       firstResponseTrackedRef.current = true;
