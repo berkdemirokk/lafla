@@ -2,7 +2,7 @@ name: Lafla experience — offline simulator proof
 on:
   push:
     branches:
-      - qa/experience-dec30
+      - qa/experience-intel-dec30
 permissions:
   contents: read
 concurrency:
@@ -10,8 +10,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   screenshots:
-    if: github.ref == 'refs/heads/qa/experience-dec30' && github.event_name == 'push'
-    runs-on: macos-latest
+    if: github.ref == 'refs/heads/qa/experience-intel-dec30' && github.event_name == 'push'
+    runs-on: macos-26-intel
     timeout-minutes: 60
     env:
       EXPO_NO_DOTENV: "1"
@@ -31,12 +31,12 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Verify pinned parent and isolated workflow-only changes
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "06f50ae7f67e99c9615b3dbe3109cdc109ad6b37"
-          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/qa-experience-dec30.yml tools/qa-experience/prepare-offline.py tools/qa-experience/screens.yaml | sort)"
+          test "$(git rev-parse HEAD^^)" = "06f50ae7f67e99c9615b3dbe3109cdc109ad6b37"
+          test "$(git diff --name-only HEAD^^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/qa-experience-dec30.yml tools/qa-experience/prepare-offline.py tools/qa-experience/screens.yaml | sort)"
           python3 tools/qa-experience/prepare-offline.py
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -69,8 +69,13 @@ jobs:
           console.log("Verified offline app configuration and native exclusions.");
           JS
           pnpm run typecheck
-      - name: Select installed Xcode
-        run: xcodebuild -version
+      - name: Verify Intel runner and supported installed Xcode runtime
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          xcodebuild -version
+          xcodebuild -showsdks | grep iphonesimulator
+          xcrun simctl list devices available --json | jq -e '[.devices[] | .[] | select(.isAvailable and (.name | startswith("iPhone")))] | length > 0'
       - name: Generate iOS project
         working-directory: apps/mobile
         run: pnpm exec expo prebuild --platform ios --clean --no-install
@@ -114,19 +119,39 @@ jobs:
           xcrun simctl ui "$DEVICE_ID" appearance light
           xcrun simctl status_bar "$DEVICE_ID" override --time "9:41" --batteryState charged --batteryLevel 100
           xcrun simctl install "$DEVICE_ID" "$APP_PATH"
-      - name: Install official Maestro CLI
+      - name: Install pinned Maestro fixture test driver
         run: |
-          curl --fail --silent --show-error --location https://get.maestro.mobile.dev | bash
-          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/maestro"
+          curl --fail --silent --show-error --location --retry 2 \
+            'https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.14.0/maestro.zip' \
+            -o "$RUNNER_TEMP/maestro.zip"
+          echo '8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500  maestro.zip' > "$RUNNER_TEMP/maestro.sha256"
+          (cd "$RUNNER_TEMP" && shasum -a 256 -c maestro.sha256)
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP/maestro"
+          MAESTRO_BIN=$(find "$RUNNER_TEMP/maestro" -path '*/bin/maestro' -type f | head -1)
+          test -n "$MAESTRO_BIN"
+          chmod +x "$MAESTRO_BIN"
+          echo "$(dirname "$MAESTRO_BIN")" >> "$GITHUB_PATH"
+          java -version
       - name: Run local synthetic screen tour
         env:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: 300000
         run: |
           set -euo pipefail
-          "$HOME/.maestro/bin/maestro" --version
+          maestro --version
           mkdir -p "$GITHUB_WORKSPACE/screens-out"
           cd "$GITHUB_WORKSPACE/screens-out"
-          "$HOME/.maestro/bin/maestro" --device "$IOS_SIMULATOR_UDID" test "$GITHUB_WORKSPACE/tools/qa-experience/screens.yaml"
+          maestro --device "$IOS_SIMULATOR_UDID" test --test-output-dir "$GITHUB_WORKSPACE/screens-out" "$GITHUB_WORKSPACE/tools/qa-experience/screens.yaml" < /dev/null
+          python3 - <<'PY'
+          from hashlib import sha256
+          from pathlib import Path
+          shots = sorted(Path(".").glob("0[1-7]-*.png"))
+          assert len(shots) == 7, f"Expected seven asserted screens, found {len(shots)}"
+          hashes = [sha256(p.read_bytes()).hexdigest() for p in shots]
+          assert len(set(hashes)) == len(shots), "Duplicate screens are not accepted as separate evidence"
+          print("Seven distinct screenshot files, asserted by Maestro; visual review still required.")
+          PY
       - name: Capture partial evidence or final state
         if: ${{ always() && env.IOS_SIMULATOR_UDID != '' }}
         continue-on-error: true
