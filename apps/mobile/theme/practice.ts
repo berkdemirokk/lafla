@@ -4,6 +4,9 @@ import { resolveAdaptiveColorForPlatform, tokens } from "./index";
 // System type scales with the user's preferred size. Use ink for primary actions,
 // lagoon for speech and progress, and Lafla berry for small highlights.
 export const practice = {
+  stage: "#073D42",
+  mint: "#98F1D8",
+  onStage: "#FFFFFF",
   lagoon: resolveAdaptiveColorForPlatform(Platform.OS, "#00696E", "#70DAD3"),
   ink: tokens.text.primary,
   paper: tokens.bg.surfaceContainer,

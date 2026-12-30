@@ -1834,9 +1834,9 @@ function VerdictView({
   return (
     <ScrollView contentContainerStyle={verdictStyles.content}>
       <View style={verdictStyles.scoreCard}>
-        <Text style={practice.note}>{scenario.title}</Text>
+        <Text style={verdictStyles.sceneName}>{scenario.title}</Text>
         <View style={verdictStyles.resultLine}>
-          <Ionicons name="checkmark-circle" size={24} color={practice.lagoon} accessibilityElementsHidden />
+          <Ionicons name="checkmark-circle" size={26} color={practice.mint} accessibilityElementsHidden />
           <Text accessibilityRole="header" style={verdictStyles.title}>{t("scenario.verdict.title")}</Text>
         </View>
         <Text style={verdictStyles.scoreResult} accessibilityLiveRegion="polite">{assessmentLabel}</Text>
@@ -1878,9 +1878,25 @@ function VerdictView({
               key={`${index}-${turn.target ?? turn.response}`}
               style={verdictStyles.coachTurnCard}
             >
-              <Text style={verdictStyles.takeawaySmallLabel}>
-                {t("scenario.verdict.turn", { count: String(index + 1) })}
-              </Text>
+              <View style={verdictStyles.takeawayTargetHeader}>
+                <Text accessibilityRole="header" style={verdictStyles.turnLabel}>
+                  {t("scenario.verdict.turn", { count: String(index + 1) })}
+                </Text>
+                {turn.target && (
+                  <Pressable
+                    style={verdictStyles.playTurn}
+                    onPress={() => speak(turn.target!)}
+                    accessibilityRole="button"
+                    accessibilityLabel={t("scenario.verdict.listen_turn", {
+                      count: String(index + 1),
+                    })}
+                    hitSlop={8}
+                  >
+                    <Ionicons name="volume-high-outline" size={18} color={practice.lagoon} />
+                    <Text style={verdictStyles.takeawayListen}>{t("scenario.verdict.listen")}</Text>
+                  </Pressable>
+                )}
+              </View>
               {turn.response && turn.response !== turn.target ? (
                 <View style={verdictStyles.takeawayLine}>
                   <Text style={verdictStyles.takeawaySmallLabel}>
@@ -1893,23 +1909,9 @@ function VerdictView({
               ) : null}
               {turn.target ? (
                 <View style={verdictStyles.takeawayLine}>
-                  <View style={verdictStyles.takeawayTargetHeader}>
-                    <Text style={verdictStyles.takeawaySmallLabel}>
-                      {t(turn.response === turn.target ? "scenario.verdict.your_answer" : "scenario.verdict.natural_version")}
-                    </Text>
-                    <Pressable
-                      style={verdictStyles.playTurn}
-                      onPress={() => speak(turn.target!)}
-                      accessibilityRole="button"
-                      accessibilityLabel={t("scenario.verdict.listen_turn", {
-                        count: String(index + 1),
-                      })}
-                      hitSlop={8}
-                    >
-                      <Ionicons name="volume-high-outline" size={18} color={practice.lagoon} />
-                      <Text style={verdictStyles.takeawayListen}>{t("scenario.verdict.listen")}</Text>
-                    </Pressable>
-                  </View>
+                  <Text style={verdictStyles.takeawaySmallLabel}>
+                    {t(turn.response === turn.target ? "scenario.verdict.your_answer" : "scenario.verdict.natural_version")}
+                  </Text>
                   <Text style={verdictStyles.takeawayTarget}>
                     “{turn.target}”
                   </Text>
@@ -2446,10 +2448,11 @@ const stackStyles = StyleSheet.create({
 const verdictStyles = StyleSheet.create({
   content: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 32, gap: 14 },
   resultLine: { flexDirection: "row", alignItems: "center", gap: 8 },
-  title: { ...practice.heading, flexShrink: 1 },
-  scoreCard: { gap: 8, paddingVertical: 8 },
-  scoreResult: { ...practice.title, color: practice.lagoon },
-  msg: { fontSize: 16, color: tokens.text.secondary },
+  title: { ...practice.heading, color: practice.onStage, flexShrink: 1 },
+  sceneName: { ...practice.note, color: practice.mint },
+  scoreCard: { gap: 8, padding: 18, backgroundColor: practice.stage, borderRadius: 22 },
+  scoreResult: { ...practice.title, color: practice.mint },
+  msg: { fontSize: 16, lineHeight: 22, color: practice.onStage },
   playTurn: { minWidth: 44, minHeight: 44, flexDirection: "row", gap: 6, alignItems: "center" },
   cefrCard: {
     alignSelf: "center",
@@ -2493,13 +2496,14 @@ const verdictStyles = StyleSheet.create({
   takeawayCard: { gap: 8 },
   takeawayLabel: practice.heading,
   takeawayIntro: { ...practice.note },
-  coachTurnCard: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.border.light, paddingVertical: 16, gap: 8 },
+  turnLabel: { ...practice.title, flexShrink: 1 },
+  coachTurnCard: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.border.light, paddingVertical: 6, gap: 6 },
   takeawayLine: { gap: 4 },
   takeawayTargetHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" },
   takeawaySmallLabel: { ...practice.note, fontWeight: "500" },
   takeawayListen: { fontSize: 16, color: practice.lagoon, fontWeight: "600" },
   takeawayUser: { ...practice.body },
-  takeawayTarget: { ...practice.title, color: practice.lagoon },
+  takeawayTarget: { ...practice.title, fontSize: 20, color: practice.lagoon },
   // 2026-05-21 — Premium deep feedback gate
   feedbackLocked: {
     width: "100%",

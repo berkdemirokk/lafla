@@ -294,6 +294,16 @@ it("connects the learn and recall stages and provides a spoken correction before
 });
 
 
+it("plays only the English example and stays on the current word", async () => {
+  mockToday();
+  const screen = await render(<DailyWordsScreen />);
+  await flush();
+  const word = "Example sentence 0.";
+  await press(screen, t("dailyWords.listen", { word }) + ", Ornek 0.");
+  expect(require("../../lib/tts").speak).toHaveBeenCalledWith(word);
+  expect(hasText(screen, "word0")).toBe(true);
+});
+
 it("stacks the practice header at 225% text size and preserves a recommended 44pt back target", async () => {
   mockToday();
   const r = await render(<DailyWordsScreen />);

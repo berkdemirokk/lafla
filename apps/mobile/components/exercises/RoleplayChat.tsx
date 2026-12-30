@@ -1138,7 +1138,7 @@ export function RoleplayChat({
         </View>
 
         {shown.map((msg, i) => (
-          <ChatBubble recording={recording} key={i} message={msg} npcRole={npcRole} setting={setting} />
+          <ChatBubble active={awaitingUserInput && i === shown.length - 1 && msg.speaker !== "user"} recording={recording} key={i} message={msg} npcRole={npcRole} setting={setting} />
         ))}
 
         {finished && (
@@ -1473,12 +1473,14 @@ export function RoleplayChat({
 }
 
 function ChatBubble({
+  active,
   recording,
   message,
   npcRole,
   setting,
 }: {
   message: ChatMessage;
+  active: boolean;
   recording: boolean;
   npcRole?: string;
   setting?: string;
@@ -1507,7 +1509,7 @@ function ChatBubble({
         }
         style={[
           bubbleStyles.bubble,
-          isUser ? bubbleStyles.bubbleUser : bubbleStyles.bubbleNpc,
+          active ? bubbleStyles.prompt : isUser ? bubbleStyles.bubbleUser : bubbleStyles.bubbleNpc,
         ]}
         accessibilityRole="button"
         accessibilityLabel={`${
@@ -1518,13 +1520,13 @@ function ChatBubble({
         <Text
           style={[
             bubbleStyles.text,
-            isUser ? bubbleStyles.textUser : bubbleStyles.textNpc,
+            active ? bubbleStyles.promptText : isUser ? bubbleStyles.textUser : bubbleStyles.textNpc,
           ]}
         >
           {message.message}
         </Text>
         {!recording && <Ionicons name="volume-medium-outline" size={18}
-          color={isUser ? tokens.text.onPrimary : practice.lagoon} accessibilityElementsHidden />}
+          color={active ? practice.mint : isUser ? tokens.text.onPrimary : practice.lagoon} accessibilityElementsHidden />}
       </Pressable>
 
       {/* Inline mistake hint — 2026-05-20 switch-trigger #2.
@@ -1619,12 +1621,12 @@ const styles = StyleSheet.create({
   contractHeader: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 6 },
   contractEyebrow: { fontSize: 14, fontWeight: "600", color: practice.lagoon },
   contractMeta: { ...practice.note },
-  contractGoal: { ...practice.body },
+  contractGoal: { ...practice.title, fontSize: 18 },
   contractSupport: { ...practice.note },
   composer: { flexGrow: 0, flexShrink: 1, maxHeight: "52%" },
   inputBar: { paddingTop: 10, paddingBottom: 4, gap: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.border.light },
-  turnGoalStrip: { alignSelf: "center", paddingVertical: 2 },
-  turnGoalStep: { ...practice.note, fontWeight: "500" },
+  turnGoalStrip: { alignSelf: "flex-start", paddingLeft: 4 },
+  turnGoalStep: { ...practice.note, color: practice.lagoon, fontWeight: "600" },
   turnGoalText: {
     fontSize: 13,
     color: tokens.text.primary,
@@ -1918,7 +1920,7 @@ const styles = StyleSheet.create({
 const bubbleStyles = StyleSheet.create({
   row: {
     flexDirection: "column",
-    maxWidth: "85%",
+    maxWidth: "94%",
   },
   rowNpc: {
     alignSelf: "flex-start",
@@ -1929,6 +1931,8 @@ const bubbleStyles = StyleSheet.create({
     alignItems: "flex-end",
   },
   bubble: { minHeight: 46, alignItems: "center", flexDirection: "row", gap: 8, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 19 },
+  prompt: { backgroundColor: practice.stage, padding: 17, borderBottomLeftRadius: 5 },
+  promptText: { fontSize: 21, fontWeight: "600", color: practice.onStage },
   bubbleNpc: { backgroundColor: practice.paper, borderBottomLeftRadius: 5 },
   bubbleUser: { backgroundColor: practice.ink, borderBottomRightRadius: 5 },
   text: { fontSize: 17, flexShrink: 1 },

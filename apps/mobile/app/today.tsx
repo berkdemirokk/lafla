@@ -469,15 +469,6 @@ export default function Today() {
         </View>
       </View>
 
-        {!planLoading && !planLoadFailed && state.planTotal > 0 && (
-          <View style={styles.planStrip}>
-            <LearningProgress label={t("today.plan_progress_label")} current={state.planCompleted}
-              total={state.planTotal} detail={t("today.plan_progress_detail", { completed: String(state.planCompleted), total: String(state.planTotal) })} />
-            {!state.planIsComplete && state.planEstimatedMin > 0 && (
-              <Text style={styles.planTime}>{t("today.plan_time_remaining", { minutes: String(state.planEstimatedMin) })}</Text>
-            )}
-          </View>
-        )}
         {/* CORE LOOP v2 — tek ana karar: bugün İngilizce nerede lazım? */}
         {planLoading ? (
           <View style={styles.emptyState} accessibilityLiveRegion="polite">
@@ -530,7 +521,7 @@ export default function Today() {
                 scene: compactSceneTitle(selectedCoreScene, t("today.scene_fallback")),
               })}
             >
-              <Icon name={state.remainingFree === 0 ? "lock" : "mic"} size={20} color={tokens.text.onPrimary} />
+              <Icon name={state.remainingFree === 0 ? "lock" : "mic"} size={20} color={practice.stage} />
               <Text style={styles.corePrimaryLabel}>
                 {state.remainingFree === 0 ? t("today.quota_options") : t("today.start_short_rehearsal", {
                   minutes: String(selectedCoreDuration),
@@ -593,6 +584,15 @@ export default function Today() {
             </Pressable>
           </Animated.View>
         ) : null}
+        {!planLoading && !planLoadFailed && state.planTotal > 0 && (
+          <View style={styles.planStrip}>
+            <LearningProgress label={t("today.plan_progress_label")} current={state.planCompleted}
+              total={state.planTotal} detail={t("today.plan_progress_detail", { completed: String(state.planCompleted), total: String(state.planTotal) })} />
+            {!state.planIsComplete && state.planEstimatedMin > 0 && (
+              <Text style={styles.planTime}>{t("today.plan_time_remaining", { minutes: String(state.planEstimatedMin) })}</Text>
+            )}
+          </View>
+        )}
 
         {/* Tek satır banner — priority queue (streak risk > erozyon) */}
         {/* Banner stagger: hero ~420ms → banners drift in 120/180/240/300/360. */}
@@ -795,7 +795,7 @@ const styles = StyleSheet.create({
   topBarRight: { flexDirection: "row", alignItems: "center", gap: 8 },
   leaderboardBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   greeting: practice.note,
-  pageTitle: { fontSize: 28, fontWeight: "700", color: practice.ink },
+  pageTitle: { fontSize: 34, fontWeight: "700", color: practice.ink },
   streakChip: { flexDirection: "row", alignItems: "center", gap: 4 },
   streakChipText: practice.title,
   scroll: { paddingHorizontal: 18, paddingBottom: 28, gap: 14 },
@@ -803,16 +803,16 @@ const styles = StyleSheet.create({
   planStrip: { gap: 4 },
   planTime: { fontSize: 13, color: tokens.text.secondary },
   sectionTitle: { ...practice.heading, fontSize: 20, marginTop: 6 },
-  coreContent: { paddingTop: 6, gap: 10 },
+  coreContent: { backgroundColor: practice.stage, padding: 18, borderRadius: 24, gap: 14 },
   lead: { flexDirection: "row", alignItems: "center", gap: 12 },
   headline: { flex: 1, gap: 5 },
-  coreEyebrow: { fontSize: 14, fontWeight: "600", color: practice.lagoon },
-  coreTitle: { ...practice.heading, fontSize: 26 },
+  coreEyebrow: { fontSize: 15, fontWeight: "600", color: practice.mint },
+  coreTitle: { ...practice.heading, fontSize: 30, color: practice.onStage },
   sceneCover: { width: 80, height: 80, borderRadius: 16 },
-  coreSub: practice.body,
-  allowance: practice.note,
-  corePrimaryCta: practice.action,
-  corePrimaryLabel: practice.actionLabel,
+  coreSub: { ...practice.body, lineHeight: 23, color: practice.onStage },
+  allowance: { ...practice.note, color: "#C4E3E1" },
+  corePrimaryCta: { ...practice.action, backgroundColor: practice.mint },
+  corePrimaryLabel: { ...practice.actionLabel, color: practice.stage },
   group: { backgroundColor: practice.paper, borderRadius: 18, overflow: "hidden" },
   tool: { flexDirection: "row", alignSelf: "stretch", alignItems: "center", paddingLeft: 16, gap: 12, minHeight: 52 },
   toolBody: { flexDirection: "row", flex: 1, alignItems: "center", gap: 8, paddingRight: 14, paddingVertical: 13, minHeight: 52 },

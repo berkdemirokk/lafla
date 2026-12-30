@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-> v1.0 öncesi son cila — kasıtlı olarak küçük tutulur. Şu an boş; yeni iş v1.x track'inde başlayacak.
+## [1.0.8] - 2026-12-30
+
+- Bugün ekranında sıradaki konuşma, sohbette aktif soru ve tur sonrasında dinlenebilir yanıtlar öne çıkarıldı.
+- Günlük kelimelerde örnek cümleyi ayrıca dinleme ve büyük yazı desteği eklendi.
 
 ---
 

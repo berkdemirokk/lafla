@@ -266,8 +266,8 @@ export default function DailyWordsScreen() {
     return (
       <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <ThemedStatusBar />
-        {header}
         <ScrollView key={`learn-${idx}`} contentContainerStyle={styles.learnBody}>
+          {header}
           <View style={styles.card} testID="daily-words-learn-card">
             <Text style={styles.levelPill}>{current.cefr}</Text>
             <Pressable
@@ -289,15 +289,23 @@ export default function DailyWordsScreen() {
             </Pressable>
             <Text style={styles.cardTr}>{current.translation}</Text>
             {current.example ? (
-              <View style={styles.exampleBox}>
-                <Text style={styles.questionHint}>{t("dailyWords.example_label")}</Text>
+              <Pressable style={({ pressed }) => [styles.exampleBox, pressed && styles.pressed]}
+                onPress={() => void speak(current.example!).catch(() => {})}
+                accessibilityRole="button"
+                accessibilityLabel={t("dailyWords.listen", { word: current.example }) + (current.exampleTr ? ", " + current.exampleTr : "")}>
+                <View style={styles.exampleHeader}>
+                  <Ionicons name="volume-high-outline" size={20} color={practice.lagoon} accessibilityElementsHidden />
+                  <Text style={styles.exampleLabel}>{t("dailyWords.example_label")}</Text>
+                </View>
                 <Text style={styles.exampleEn}>{current.example}</Text>
                 {current.exampleTr ? (
                   <Text style={styles.exampleTr}>{current.exampleTr}</Text>
                 ) : null}
-              </View>
+              </Pressable>
             ) : null}
           </View>
+        </ScrollView>
+        <View style={styles.learnFooter}>
           <Button
             label={
               idx + 1 >= words.length ? t("dailyWords.start_check") : t("dailyWords.next_word")
@@ -306,7 +314,7 @@ export default function DailyWordsScreen() {
             practiceStyle
             testID={idx + 1 >= words.length ? "daily-words-start-check" : "daily-words-next"}
           />
-        </ScrollView>
+        </View>
       </SafeAreaView>
     );
   }
@@ -443,7 +451,8 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 20,
   },
-  learnBody: { flexGrow: 1, justifyContent: "space-between", paddingHorizontal: 20, paddingTop: 4, paddingBottom: 24, gap: 12 },
+  learnBody: { flexGrow: 1, paddingBottom: 12 },
+  learnFooter: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16 },
   center: {
     flex: 1,
     alignItems: "center",
@@ -452,30 +461,35 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   card: {
+    paddingHorizontal: 20,
     flexGrow: 1,
     paddingVertical: 8,
     alignItems: "center",
     justifyContent: "center",
     gap: 12,
   },
-  levelPill: { ...practice.note, fontWeight: "600", color: practice.lagoon },
+  levelPill: { ...practice.note, fontWeight: "600", color: practice.stage, backgroundColor: practice.mint, paddingHorizontal: 12, paddingVertical: 4, borderRadius: 14 },
   wordRowInline: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, maxWidth: "100%" },
-  wordStack: { flexDirection: "column" },
-  cardWord: { flexShrink: 1, fontSize: 32, fontWeight: "700", color: practice.ink, textAlign: "center" },
+  wordStack: { flexDirection: "column", gap: 2 },
+  cardWord: { flexShrink: 1, fontSize: 36, fontWeight: "700", color: practice.ink, textAlign: "center" },
   largeWord: { fontSize: 28 },
   cardTr: { ...practice.heading, color: practice.lagoon, textAlign: "center" },
+  exampleHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
+  exampleLabel: { ...practice.note, flexShrink: 1, color: practice.lagoon, fontWeight: "600" },
   exampleBox: {
+    backgroundColor: practice.paper,
+    borderRadius: 18,
     marginTop: 12,
-    paddingTop: 18,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: tokens.border.light,
+    padding: 16,
+    minHeight: 44,
     alignSelf: "stretch",
     gap: 6,
   },
   exampleEn: {
-    fontSize: 16,
+    fontSize: 19,
+    fontWeight: "500",
     color: tokens.text.primary,
-    lineHeight: 22,
+    lineHeight: 26,
   },
   exampleTr: {
     fontSize: 14,
