@@ -1834,12 +1834,15 @@ function VerdictView({
   return (
     <ScrollView contentContainerStyle={verdictStyles.content}>
       <View style={verdictStyles.scoreCard}>
+        <Text style={practice.note}>{scenario.title}</Text>
         <View style={verdictStyles.resultLine}>
           <Ionicons name="checkmark-circle" size={24} color={practice.lagoon} accessibilityElementsHidden />
           <Text accessibilityRole="header" style={verdictStyles.title}>{t("scenario.verdict.title")}</Text>
         </View>
         <Text style={verdictStyles.scoreResult} accessibilityLiveRegion="polite">{assessmentLabel}</Text>
-        <Text style={verdictStyles.msg}>{verdictMsg}</Text>
+        <Text style={verdictStyles.msg}>
+          {userName ? verdictMsg : verdictMsg.charAt(0).toLocaleUpperCase(locale) + verdictMsg.slice(1)}
+        </Text>
       </View>
 
       {topMistakes.length > 0 && (
@@ -1868,7 +1871,7 @@ function VerdictView({
 
       {coachTurns.length > 0 && (
         <View style={verdictStyles.takeawayCard}>
-          <Text style={verdictStyles.takeawayLabel}>{t("scenario.verdict.coach_summary")}</Text>
+          <Text accessibilityRole="header" style={verdictStyles.takeawayLabel}>{t("scenario.verdict.coach_summary")}</Text>
           <Text style={verdictStyles.takeawayIntro}>{t("scenario.verdict.coach_intro")}</Text>
           {coachTurns.map((turn, index) => (
             <View
@@ -1878,7 +1881,7 @@ function VerdictView({
               <Text style={verdictStyles.takeawaySmallLabel}>
                 {t("scenario.verdict.turn", { count: String(index + 1) })}
               </Text>
-              {turn.response ? (
+              {turn.response && turn.response !== turn.target ? (
                 <View style={verdictStyles.takeawayLine}>
                   <Text style={verdictStyles.takeawaySmallLabel}>
                     {t("scenario.verdict.your_answer")}
@@ -1892,7 +1895,7 @@ function VerdictView({
                 <View style={verdictStyles.takeawayLine}>
                   <View style={verdictStyles.takeawayTargetHeader}>
                     <Text style={verdictStyles.takeawaySmallLabel}>
-                      {t("scenario.verdict.natural_version")}
+                      {t(turn.response === turn.target ? "scenario.verdict.your_answer" : "scenario.verdict.natural_version")}
                     </Text>
                     <Pressable
                       style={verdictStyles.playTurn}
@@ -1957,12 +1960,6 @@ function VerdictView({
           </Text>
         </View>
       )}
-
-      <View style={verdictStyles.metaRow}>
-        <View style={verdictStyles.metaPill}>
-          <Text style={verdictStyles.metaText}>{scenario.title}</Text>
-        </View>
-      </View>
 
       <View style={verdictStyles.footer}>
         {progressSaveStatus === "saved" && (
@@ -2492,28 +2489,9 @@ const verdictStyles = StyleSheet.create({
     textAlign: "center",
     marginTop: 4,
   },
-  metaRow: {
-    flexDirection: "row",
-    gap: 10,
-    marginBottom: tokens.spacing.md,
-  },
-  metaPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: tokens.bg.surfaceContainer,
-    borderRadius: tokens.radius.full,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  metaText: {
-    fontSize: 13,
-    color: tokens.text.primary,
-    fontWeight: tokens.weight.semibold,
-  },
   feedback: { ...practice.note },
-  takeawayCard: { backgroundColor: practice.paper, paddingHorizontal: 16, paddingTop: 16, borderRadius: 18, gap: 8 },
-  takeawayLabel: { ...practice.title },
+  takeawayCard: { gap: 8 },
+  takeawayLabel: practice.heading,
   takeawayIntro: { ...practice.note },
   coachTurnCard: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.border.light, paddingVertical: 16, gap: 8 },
   takeawayLine: { gap: 4 },

@@ -493,53 +493,50 @@ export default function Today() {
             </Pressable>
           </View>
         ) : !planLoadFailed && state.planFirstScene && !state.planIsComplete ? (
-          <Animated.View entering={reduceMotion ? undefined : FadeInDown.duration(250)} style={styles.coreFrame}>
-            <View style={styles.coreContent}>
-              <View style={styles.lead}>
-                <View style={styles.headline}>
-                  <Text style={styles.coreEyebrow}>{t("today.hero_eyebrow")}{selectedCoreScene?.cefrLevel ? ` · ${selectedCoreScene.cefrLevel}` : ""}</Text>
-                  <Text accessibilityRole="header" style={styles.coreTitle}>
-                    {compactSceneTitle(selectedCoreScene, t("today.scene_fallback"))}
-                  </Text>
-                </View>
-                {cover && !stackActions && <Image testID="today-cover" source={cover} style={styles.sceneCover}
-                  contentFit="cover" contentPosition={{ top: "20%", left: "50%" }} accessible={false} />}
-              </View>
-              <Text style={styles.coreSub}>{locale === "tr" ? state.planFirstScene.description : t("today.hero_subtitle")}</Text>
-
-              {state.remainingFree !== null && (
-                <Text style={styles.allowance} testID="today-allowance">
-                  {state.remainingFree === 0 ? t("today.free_used") : t("today.free_left", { count: String(state.remainingFree) })}
+          <Animated.View entering={reduceMotion ? undefined : FadeInDown.duration(250)} style={styles.coreContent}>
+            <View style={styles.lead}>
+              <View style={styles.headline}>
+                <Text style={styles.coreEyebrow}>{t("today.hero_eyebrow")}{selectedCoreScene?.cefrLevel ? ` · ${selectedCoreScene.cefrLevel}` : ""}</Text>
+                <Text accessibilityRole="header" style={styles.coreTitle}>
+                  {compactSceneTitle(selectedCoreScene, t("today.scene_fallback"))}
                 </Text>
-              )}
-              <Pressable
-                testID="today-start-scene"
-                onPress={() => {
-                  const scene = selectedCoreScene;
-                  if (scene) {
-                    pushRoute(router, `/scenario/${scene.lessonId}`);
-                  } else {
-                    pushRoute(router, "/home");
-                  }
-                }}
-                style={({ pressed }) => [
-                  styles.corePrimaryCta,
-                  pressed && styles.pressed,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={state.remainingFree === 0 ? t("today.quota_options") : t("today.start_scene", {
-                  scene: compactSceneTitle(selectedCoreScene, t("today.scene_fallback")),
-                })}
-              >
-                <Icon name={state.remainingFree === 0 ? "lock" : "mic"} size={20} color={tokens.text.onPrimary} />
-                  <Text style={styles.corePrimaryLabel}>
-                    {state.remainingFree === 0 ? t("today.quota_options") : t("today.start_short_rehearsal", {
-                      minutes: String(selectedCoreDuration),
-                    })}
-                  </Text>
-              </Pressable>
-
+              </View>
+              {cover && !stackActions && <Image testID="today-cover" source={cover} style={styles.sceneCover}
+                contentFit="cover" contentPosition={{ top: "20%", left: "50%" }} accessible={false} />}
             </View>
+            <Text style={styles.coreSub}>{locale === "tr" ? state.planFirstScene.description : t("today.hero_subtitle")}</Text>
+
+            {state.remainingFree !== null && (
+              <Text style={styles.allowance} testID="today-allowance">
+                {state.remainingFree === 0 ? t("today.free_used") : t("today.free_left", { count: String(state.remainingFree) })}
+              </Text>
+            )}
+            <Pressable
+              testID="today-start-scene"
+              onPress={() => {
+                const scene = selectedCoreScene;
+                if (scene) {
+                  pushRoute(router, `/scenario/${scene.lessonId}`);
+                } else {
+                  pushRoute(router, "/home");
+                }
+              }}
+              style={({ pressed }) => [
+                styles.corePrimaryCta,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={state.remainingFree === 0 ? t("today.quota_options") : t("today.start_scene", {
+                scene: compactSceneTitle(selectedCoreScene, t("today.scene_fallback")),
+              })}
+            >
+              <Icon name={state.remainingFree === 0 ? "lock" : "mic"} size={20} color={tokens.text.onPrimary} />
+              <Text style={styles.corePrimaryLabel}>
+                {state.remainingFree === 0 ? t("today.quota_options") : t("today.start_short_rehearsal", {
+                  minutes: String(selectedCoreDuration),
+                })}
+              </Text>
+            </Pressable>
           </Animated.View>
         ) : !planLoadFailed && state.planIsComplete ? (
           <Animated.View
@@ -806,14 +803,13 @@ const styles = StyleSheet.create({
   planStrip: { gap: 4 },
   planTime: { fontSize: 13, color: tokens.text.secondary },
   sectionTitle: { ...practice.heading, fontSize: 20, marginTop: 6 },
-  coreFrame: { borderRadius: 20, backgroundColor: practice.paper },
-  coreContent: { padding: 16, gap: 12 },
+  coreContent: { paddingTop: 6, gap: 10 },
   lead: { flexDirection: "row", alignItems: "center", gap: 12 },
   headline: { flex: 1, gap: 5 },
   coreEyebrow: { fontSize: 14, fontWeight: "600", color: practice.lagoon },
-  coreTitle: practice.heading,
+  coreTitle: { ...practice.heading, fontSize: 26 },
   sceneCover: { width: 80, height: 80, borderRadius: 16 },
-  coreSub: { fontSize: 16, color: tokens.text.secondary },
+  coreSub: practice.body,
   allowance: practice.note,
   corePrimaryCta: practice.action,
   corePrimaryLabel: practice.actionLabel,

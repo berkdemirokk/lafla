@@ -17,6 +17,7 @@ import { LearningProgress } from "../components/LearningProgress";
 import { Button } from "../components/Button";
 import { AsyncScreenState, type AsyncScreenStatus } from "../components/AsyncScreenState";
 import { DailyWordsShareButton } from "../components/DailyWordsShareCard";
+import { practice } from "../theme/practice";
 import { tokens } from "../theme";
 import { useTranslation } from "../lib/i18n";
 import { speak } from "../lib/tts";
@@ -188,7 +189,7 @@ export default function DailyWordsScreen() {
       <Text accessibilityRole="header" style={[styles.headerTitle, stackHeader && styles.headerTitleStacked]}>
         {phase === "check" ? t("dailyWords.check_title") : t("dailyWords.title")}
       </Text>
-      <Text style={[styles.headerSide, styles.progress]}>
+      <Text style={styles.progress}>
         {phase === "done" ? "" : `${idx + 1} / ${words.length}`}
       </Text>
       </View>
@@ -253,7 +254,7 @@ export default function DailyWordsScreen() {
               onPress={() =>
                 router.canGoBack() ? router.back() : router.replace("/today" as never)
               }
-              stacked
+              practiceStyle
             />
           </View>
         </ScrollView>
@@ -266,16 +267,17 @@ export default function DailyWordsScreen() {
       <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <ThemedStatusBar />
         {header}
-        <ScrollView key={`learn-${idx}`} contentContainerStyle={styles.body}>
+        <ScrollView key={`learn-${idx}`} contentContainerStyle={styles.learnBody}>
           <View style={styles.card} testID="daily-words-learn-card">
             <Text style={styles.levelPill}>{current.cefr}</Text>
             <Pressable
+              style={{ maxWidth: "100%" }}
               onPress={() => void speak(current.word).catch(() => {})}
               accessibilityRole="button"
               accessibilityLabel={t("dailyWords.listen", { word: current.word })}
             >
-              <View style={styles.wordRowInline}>
-                <Text style={styles.cardWord}>{current.word}</Text>
+              <View style={[styles.wordRowInline, stackHeader && styles.wordStack]}>
+                <Text style={[styles.cardWord, stackHeader && styles.largeWord]}>{current.word}</Text>
                 <Ionicons
                   name="volume-high"
                   size={26}
@@ -301,7 +303,7 @@ export default function DailyWordsScreen() {
               idx + 1 >= words.length ? t("dailyWords.start_check") : t("dailyWords.next_word")
             }
             onPress={nextLearn}
-            stacked
+            practiceStyle
             testID={idx + 1 >= words.length ? "daily-words-start-check" : "daily-words-next"}
           />
         </ScrollView>
@@ -393,7 +395,7 @@ export default function DailyWordsScreen() {
           onPress={nextCheck}
           disabled={!picked || saving}
           loading={saving}
-          stacked
+          practiceStyle
           testID={isLast ? "daily-words-finish" : "daily-words-continue"}
         />
       </ScrollView>
@@ -441,6 +443,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 20,
   },
+  learnBody: { flexGrow: 1, justifyContent: "space-between", paddingHorizontal: 20, paddingTop: 4, paddingBottom: 24, gap: 12 },
   center: {
     flex: 1,
     alignItems: "center",
@@ -450,42 +453,22 @@ const styles = StyleSheet.create({
   },
   card: {
     flexGrow: 1,
-    backgroundColor: tokens.bg.surfaceContainer,
-    borderRadius: tokens.radius.lg,
-    borderWidth: 1.5,
-    borderColor: tokens.border.outline,
-    paddingHorizontal: 24,
-    paddingVertical: 36,
+    paddingVertical: 8,
     alignItems: "center",
     justifyContent: "center",
-    gap: 18,
+    gap: 12,
   },
-  levelPill: {
-    fontSize: 11,
-    fontWeight: tokens.weight.bold,
-    color: tokens.brand.tertiary,
-    letterSpacing: 1,
-  },
-  wordRowInline: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: 10, minHeight: 44 },
-  cardWord: {
-    flexShrink: 1,
-    fontSize: 34,
-    fontWeight: tokens.weight.black,
-    color: tokens.text.primary,
-    textAlign: "center",
-    fontFamily: tokens.font.display,
-  },
-  cardTr: {
-    fontSize: 20,
-    fontWeight: tokens.weight.semibold,
-    color: tokens.brand.tertiary,
-    textAlign: "center",
-  },
+  levelPill: { ...practice.note, fontWeight: "600", color: practice.lagoon },
+  wordRowInline: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, maxWidth: "100%" },
+  wordStack: { flexDirection: "column" },
+  cardWord: { flexShrink: 1, fontSize: 32, fontWeight: "700", color: practice.ink, textAlign: "center" },
+  largeWord: { fontSize: 28 },
+  cardTr: { ...practice.heading, color: practice.lagoon, textAlign: "center" },
   exampleBox: {
     marginTop: 12,
-    padding: 16,
-    borderRadius: tokens.radius.base,
-    backgroundColor: tokens.bg.surfaceContainerHigh,
+    paddingTop: 18,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: tokens.border.light,
     alignSelf: "stretch",
     gap: 6,
   },
@@ -499,22 +482,8 @@ const styles = StyleSheet.create({
     color: tokens.text.secondary,
     lineHeight: 20,
   },
-  questionCard: {
-    backgroundColor: tokens.bg.surfaceContainer,
-    borderRadius: tokens.radius.lg,
-    borderWidth: 1.5,
-    borderColor: tokens.border.outline,
-    paddingHorizontal: 24,
-    paddingVertical: 36,
-    alignItems: "center",
-    gap: 10,
-  },
-  questionHint: {
-    fontSize: 12,
-    fontWeight: tokens.weight.bold,
-    color: tokens.text.tertiary,
-    letterSpacing: 0.6,
-  },
+  questionCard: { paddingVertical: 16, alignItems: "center", gap: 10 },
+  questionHint: { ...practice.note, fontWeight: "600" },
   questionTr: {
     fontSize: 28,
     fontWeight: tokens.weight.black,
@@ -526,6 +495,8 @@ const styles = StyleSheet.create({
   options: { gap: 10 },
   option: {
     minHeight: 54,
+    paddingVertical: 12,
+    gap: 8,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",

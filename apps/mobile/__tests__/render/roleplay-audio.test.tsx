@@ -195,3 +195,26 @@ it("makes prompt replay unavailable to VoiceOver while recording", async () => {
   expect(replay.props.accessibilityState?.disabled).toBe(true);
   expect(replay.props.disabled).toBe(true);
 });
+
+it("submits from the keyboard and reads one acknowledgement for the scripted reply", async () => {
+  mounted = await render(<RoleplayChat
+    scenarioDescription="Order a drink" npcRole="Barista" setting="Cafe"
+    turns={[
+      turns[0]!,
+      { speaker: "user", acceptable_patterns: ["coffee"], model_answers: ["A coffee, please."] },
+      { speaker: "npc", message: "Got it. Would you like milk?" },
+      { speaker: "user", acceptable_patterns: ["yes"] },
+    ]}
+    onComplete={jest.fn()}
+  />);
+  await flush();
+  await press(mounted, t("roleplay.write_answer"));
+  const field = () => mounted!.root.findAll(n => n.props.testID === "roleplay-input" && n.props.onSubmitEditing)[0]!;
+  expect(field().props.submitBehavior).toBe("submit");
+  await act(async () => field().props.onChangeText("A coffee, please."));
+  await act(async () => field().props.onSubmitEditing());
+  await act(async () => { jest.advanceTimersByTime(700); });
+  const reply = "Got it. Would you like milk?";
+  expect(hasLabel(mounted, `${t("roleplay.partner")}: ${reply}`)).toBe(true);
+  expect(speak).toHaveBeenCalledWith(reply, { npcRole: "Barista", setting: "Cafe" });
+});

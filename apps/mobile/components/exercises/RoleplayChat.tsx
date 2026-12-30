@@ -46,7 +46,7 @@ import {
 import { trackEvent } from "../../lib/analytics";
 import { modelAnswersForTurn } from "../../lib/roleplay-model";
 import { buildRoleplayChoiceOptions } from "../../lib/roleplay-options";
-import { roleplayReaction } from "../../lib/roleplay-branching";
+import { prependReaction, roleplayReaction } from "../../lib/roleplay-branching";
 import {
   roleplayMasteryContribution,
   roleplayTurnUsedSupport,
@@ -400,6 +400,7 @@ export function RoleplayChat({
   // and we don't get a stale-closure read.
   const [pendingReaction, setPendingReaction] = useState<string | null>(null);
   const scrollRef = useRef<ScrollView>(null);
+  const writing = useRef(false);
 
   // Hydrate the mute preference from storage once on mount. Best-effort —
   // a storage read failure just leaves the default (unmuted). We don't gate
@@ -523,29 +524,16 @@ export function RoleplayChat({
         let message = isFirstNpcLine
           ? personalizeOpener(raw, userName)
           : raw;
-        // 2026-05-23 Faz 3: NPC bridge phrase injection (mini-Markov).
-        // 30% deterministic chance of "Right,", "Hmm,", "Yeah," etc. prefix.
-        // Score-aware: bucket selection prevScore'a göre — good/partial/low/opening.
-        // Aynı sahne her zaman aynı bridge alır (seed = scenario id + turnIdx).
-        const prevScore =
-          turnScores.length > 0
-            ? turnScores[turnScores.length - 1]!
-            : null;
-        message = maybePrependBridge(
-          message,
-          seed ?? `${npcRole}|${setting}`,
-          i,
-          isFirstNpcLine ? null : prevScore,
-        );
-        // Prepend the score-based reaction ACK to the FIRST NPC line of this
-        // block so the scene visibly reacts to what the user just said. We
-        // only do this on the first line in case the script has consecutive
-        // NPC turns — the reaction belongs to the immediate response, not
-        // every follow-up. Personalized opener path never hits this branch
-        // because reactions are queued from user submits, and the opening
-        // block (turnIdx === 0, shown empty) precedes any user turn.
+        // Use a single lead-in for both the bubble and speech playback.
         if (authoredNpcCount === 0 && pendingReaction && !isFirstNpcLine) {
-          message = `${pendingReaction} ${message}`;
+          message = prependReaction(pendingReaction, message);
+        } else {
+          message = maybePrependBridge(
+            message,
+            seed ?? `${npcRole}|${setting}`,
+            i,
+            isFirstNpcLine ? null : turnScores[turnScores.length - 1] ?? null,
+          );
         }
         newShown.push({ speaker: "npc", message });
         authoredNpcCount += 1;
@@ -1086,7 +1074,12 @@ export function RoleplayChat({
       {/* Chat scroll */}
       <ScrollView
         ref={scrollRef}
+        onLayout={() => {
+          // Keep the last prompt visible as the keyboard or multiline input grows.
+          if (writing.current) scrollRef.current?.scrollToEnd({ animated: false });
+        }}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
         style={styles.chatScroll}
         contentContainerStyle={styles.chatContent}
         showsVerticalScrollIndicator={false}
@@ -1395,7 +1388,7 @@ export function RoleplayChat({
             // VEYA multi-choice değil. Hint pill voice'a geri dönüş için
             // sttAvailable koşuluyla render edilir.
             <View>
-              {sttChecked && !sttAvailable ? (
+              {sttChecked && !sttAvailable && !input.trim() && !voiceError ? (
                 <Text
                   style={styles.voiceErrorText}
                   accessibilityLiveRegion="polite"
@@ -1406,6 +1399,8 @@ export function RoleplayChat({
               <View style={styles.inputRow}>
                 <TextInput
                   testID="roleplay-input"
+                  onFocus={() => { writing.current = true; }}
+                  onBlur={() => { writing.current = false; }}
                   style={styles.input}
                   value={input}
                   onChangeText={setInput}
@@ -1415,7 +1410,7 @@ export function RoleplayChat({
                   multiline
                   autoCapitalize="sentences"
                   returnKeyType="send"
-                  blurOnSubmit={false}
+                  submitBehavior="submit"
                   onSubmitEditing={submitUserTurn}
                   accessibilityLabel={t("roleplay.answer_label")}
                 />
@@ -1763,7 +1758,7 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
     gap: 8,
   },
-  input: { flex: 1, minHeight: 46, borderRadius: 16, paddingVertical: 11, paddingHorizontal: 14, backgroundColor: practice.paper, ...practice.body },
+  input: { flex: 1, minHeight: 46, maxHeight: 120, borderRadius: 16, paddingVertical: 11, paddingHorizontal: 14, backgroundColor: practice.paper, ...practice.body },
   sendBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: practice.ink, justifyContent: "center", alignItems: "center" },
   sendBtnDisabled: {
     opacity: 0.4,

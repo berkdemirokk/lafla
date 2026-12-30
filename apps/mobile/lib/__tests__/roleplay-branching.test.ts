@@ -1,4 +1,4 @@
-import { roleplayReaction } from "../roleplay-branching";
+import { prependReaction, roleplayReaction } from "../roleplay-branching";
 
 describe("bounded roleplay branching", () => {
   it("returns distinct response families for goal, close, and retry bands", () => {
@@ -14,4 +14,12 @@ describe("bounded roleplay branching", () => {
     );
     expect(roleplayReaction(0, "")).toBeNull();
   });
+});
+
+it("keeps a matching acknowledgement only once without rewriting the script", () => {
+  for (const line of ["Got it. Any milk?", "got it, thanks", "Got it!"]) {
+    expect(prependReaction("Got it.", line)).toBe(line);
+  }
+  expect(prependReaction("Nice.", "Nicely done!")).toBe("Nice. Nicely done!");
+  expect(prependReaction("Got it.", "Any milk?")).toBe("Got it. Any milk?");
 });

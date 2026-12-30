@@ -24,3 +24,13 @@ export function roleplayReaction(
   const bucket = score >= 80 ? GOOD : score >= 40 ? CLOSE : RETRY;
   return bucket[hash(trimmed) % bucket.length]!;
 }
+
+/** Keep the authored sentence intact, including its original punctuation. */
+export function prependReaction(reaction: string, message: string): string {
+  const opening = message.trimStart().toLowerCase();
+  const prefix = reaction.toLowerCase().replace(/[.!?]$/, "");
+  if (opening.startsWith(prefix) && /^[.,!?…]|^$/.test(opening.slice(prefix.length))) {
+    return message;
+  }
+  return `${reaction} ${message}`;
+}
