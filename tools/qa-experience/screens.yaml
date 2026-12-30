@@ -1,0 +1,88 @@
+appId: com.lafla.qaexperience
+name: Free guest restaurant practice with simulated speech denial
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: "today-start-scene"
+    timeout: 45000
+- assertVisible: "Bugün 5 ücretsiz sahnen kaldı"
+- takeScreenshot: 01-today
+- tapOn:
+    id: "today-start-scene"
+- extendedWaitUntil:
+    visible:
+      id: "scenario-speak-now"
+    timeout: 20000
+- assertVisible:
+    id: "scenario-exit"
+- takeScreenshot: 02-restaurant
+- tapOn:
+    id: "scenario-speak-now"
+- extendedWaitUntil:
+    visible:
+      id: "roleplay-mic"
+    timeout: 20000
+- extendedWaitUntil:
+    notVisible: "Konuşma başlıyor.*"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 2200
+- assertVisible: "Tur 1/2"
+- takeScreenshot: 03-prompt
+- tapOn:
+    id: "roleplay-mic"
+- assertVisible: "Mikrofon veya konuşma tanıma izni kapalı.*"
+- assertVisible:
+    id: "roleplay-input"
+- takeScreenshot: 04-denied
+- tapOn:
+    id: "roleplay-input"
+- inputText: "Purple train"
+- tapOn:
+    id: "roleplay-send"
+- assertVisible: "İlk cevabımla devam et"
+- assertVisible: ".*Everything is great.*"
+- takeScreenshot: 05-repair
+- tapOn:
+    id: "roleplay-input"
+- inputText: "Everything is great thanks"
+- tapOn:
+    id: "roleplay-send"
+- assertVisible: "Tur 2/2"
+- takeScreenshot: 06-second-turn
+- tapOn:
+    id: "roleplay-input"
+- inputText: "Could we get more bread please"
+- tapOn:
+    id: "roleplay-send"
+- assertVisible:
+    id: "roleplay-finalize"
+- takeScreenshot: 07-completed-chat
+- tapOn:
+    id: "roleplay-finalize"
+- assertVisible: "Sahne tamamlandı"
+- takeScreenshot: 08-feedback
+- scrollUntilVisible:
+    element:
+      id: "scenario-saved"
+    direction: DOWN
+    timeout: 20000
+    visibilityPercentage: 90
+- assertVisible:
+    id: "scenario-saved"
+- tapOn:
+    id: "scenario-exit"
+- extendedWaitUntil:
+    visible: "Bugün 4 ücretsiz sahnen kaldı"
+    timeout: 15000
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible: "Bugün 4 ücretsiz sahnen kaldı"
+    timeout: 45000
+- assertVisible:
+    id: "today-start-scene"
+- takeScreenshot: 09-reopened
