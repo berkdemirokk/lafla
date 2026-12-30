@@ -1,9 +1,9 @@
 // Lafla — Bugün. Put the next conversation and its goal before secondary tools.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect, useRouter } from "expo-router";
 import { pushRoute, replaceRoute } from "../lib/routes";
 import { Image } from "expo-image";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { ThemedStatusBar } from "../components/ThemedStatusBar";
 import { SafeAreaView } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -174,6 +174,10 @@ export default function Today() {
   const [state, setState] = useState<TodayState>(EMPTY);
   const [showTutorial, setShowTutorial] = useState(false);
   const [planLoadFailed, setPlanLoadFailed] = useState(false);
+  const [planLoading, setPlanLoading] = useState(true);
+  const loadInFlight = useRef(false);
+  const { width, fontScale } = useWindowDimensions();
+  const stackActions = width < 350 || fontScale >= 1.25;
 
   // One-time notification opt-in for onboarded users never offered (1.0.5
   // updaters, early intro quitters). Guarded once-per-session in the helper.
@@ -208,95 +212,106 @@ export default function Today() {
   // is a `const` derived from `state`, not a function.
 
   const load = useCallback(async () => {
-    const [profile, cefrLevel, nameRaw, weeklyActiveDays] =
-      await Promise.all([
-        getLocalProfile(),
-        getCefrLevel(),
-        AsyncStorage.getItem(K_DISPLAY_NAME).catch(() => null),
-        getActiveDaysLast7().catch(() => 0),
+    if (loadInFlight.current) return;
+    loadInFlight.current = true;
+    setPlanLoading(true);
+    setPlanLoadFailed(false);
+    try {
+      const [profile, cefrLevel, nameRaw, weeklyActiveDays] =
+        await Promise.all([
+          getLocalProfile(),
+          getCefrLevel(),
+          AsyncStorage.getItem(K_DISPLAY_NAME).catch(() => null),
+          getActiveDaysLast7().catch(() => 0),
+        ]);
+      // Local-day streak risk (see lib/streak-rescue.ts): "due_today" or
+      // "missed_yesterday" — the latter only while a shield can still save it.
+      const streakRisk = await getStreakRescueBannerState(profile).catch(
+        () => "none" as const,
+      );
+      const streakAtRisk = streakRisk !== "none";
+      const streakMissedYesterday = streakRisk === "missed_yesterday";
+      const erosion = await checkErosionForUi().catch(() => ({
+        decayAmount: 0,
+        daysIdle: 0,
+        newLevel: null as CefrLevel | null,
+      }));
+      const [vocabDue, vocabDueMin] = await Promise.all([
+        getVocabDueCount().catch(() => 0),
+        getVocabDueMinutes().catch(() => 0),
       ]);
-    // Local-day streak risk (see lib/streak-rescue.ts): "due_today" or
-    // "missed_yesterday" — the latter only while a shield can still save it.
-    const streakRisk = await getStreakRescueBannerState(profile).catch(
-      () => "none" as const,
-    );
-    const streakAtRisk = streakRisk !== "none";
-    const streakMissedYesterday = streakRisk === "missed_yesterday";
-    const erosion = await checkErosionForUi().catch(() => ({
-      decayAmount: 0,
-      daysIdle: 0,
-      newLevel: null as CefrLevel | null,
-    }));
-    const [vocabDue, vocabDueMin] = await Promise.all([
-      getVocabDueCount().catch(() => 0),
-      getVocabDueMinutes().catch(() => 0),
-    ]);
-    const [planResult, summaryResult] = await Promise.allSettled([
-      getOrCreateDailyPlan(),
-      getPlanSummary(),
-    ]);
-    const planFailed = planResult.status === "rejected" || summaryResult.status === "rejected";
-    setPlanLoadFailed(planFailed);
-    const planScenes = planResult.status === "fulfilled" ? planResult.value : [];
-    const planSummary = summaryResult.status === "fulfilled" ? summaryResult.value : {
-      total: 0,
-      completed: 0,
-      completedLessonIds: [],
-      estimatedMin: 0,
-      isComplete: false,
-    };
-    const planCompletedIds = new Set(planSummary.completedLessonIds);
-    const planRemainingScenes = planScenes.filter(
-      (scene) => !planCompletedIds.has(scene.lessonId),
-    );
-    const planFirstScene =
-      planRemainingScenes[0] ??
-      planScenes[0] ??
-      null;
-    const tutorialSeen = await hasSeenHomeTutorial().catch(() => true);
-    // Diary today entry — defansif, hata olsa bile Today crash etmesin.
-    const diaryToday = await getTodayEntry().catch(() => null);
-    const mistakeDna = await getMistakeDNA(21).catch(() => null);
-    // 2026-05-24 — Rewarded ad / premium status.
-    const [isPremiumActive, rewardedActive, rewardedExpiresAt] =
-      await Promise.all([
-        isPremium().catch(() => false),
-        isRewardedPremiumActive().catch(() => false),
-        getRewardedExpiresAt().catch(() => null),
-      ]);
+      const [planResult] = await Promise.allSettled([getOrCreateDailyPlan()]);
+      const [summaryResult] = await Promise.allSettled([getPlanSummary()]);
+      const planFailed = planResult.status === "rejected" || summaryResult.status === "rejected";
+      setPlanLoadFailed(planFailed);
+      const planScenes = planResult.status === "fulfilled" ? planResult.value : [];
+      const planSummary = summaryResult.status === "fulfilled" ? summaryResult.value : {
+        total: 0,
+        completed: 0,
+        completedLessonIds: [],
+        estimatedMin: 0,
+        isComplete: false,
+      };
+      const planCompletedIds = new Set(planSummary.completedLessonIds);
+      const planRemainingScenes = planScenes.filter(
+        (scene) => !planCompletedIds.has(scene.lessonId),
+      );
+      const planFirstScene =
+        planRemainingScenes[0] ??
+        planScenes[0] ??
+        null;
+      const tutorialSeen = await hasSeenHomeTutorial().catch(() => true);
+      // Diary today entry — defansif, hata olsa bile Today crash etmesin.
+      const diaryToday = await getTodayEntry().catch(() => null);
+      const mistakeDna = await getMistakeDNA(21).catch(() => null);
+      // 2026-05-24 — Rewarded ad / premium status.
+      const [isPremiumActive, rewardedActive, rewardedExpiresAt] =
+        await Promise.all([
+          isPremium().catch(() => false),
+          isRewardedPremiumActive().catch(() => false),
+          getRewardedExpiresAt().catch(() => null),
+        ]);
 
-    setState({
-      profile,
-      hydrated: true,
-      cefrLevel,
-      displayName: sanitizeName(nameRaw),
-      hour: new Date().getHours(),
-      streakAtRisk,
-      streakMissedYesterday,
-      erosionDecay: erosion.decayAmount,
-      erosionDaysIdle: Math.floor(erosion.daysIdle),
-      erosionDroppedLevel: erosion.newLevel,
-      vocabDue,
-      vocabDueMin,
-      planTotal: planSummary.total,
-      planCompleted: planSummary.completed,
-      planEstimatedMin: planSummary.estimatedMin,
-      planIsComplete: planSummary.isComplete,
-      planRemainingScenes,
-      planFirstScene,
-      weeklyActiveDays,
-      mistakeFocus: mistakeDna
-        ? {
-            label: mistakeDna.dominantLabelTr,
-            recentCount: mistakeDna.items[0]?.recentCount ?? 0,
-          }
-        : null,
-      diaryWrittenToday: diaryToday !== null,
-      isPremiumActive,
-      rewardedActive,
-      rewardedExpiresAt,
-    });
-    setShowTutorial(!tutorialSeen);
+      setState({
+        profile,
+        hydrated: true,
+        cefrLevel,
+        displayName: sanitizeName(nameRaw),
+        hour: new Date().getHours(),
+        streakAtRisk,
+        streakMissedYesterday,
+        erosionDecay: erosion.decayAmount,
+        erosionDaysIdle: Math.floor(erosion.daysIdle),
+        erosionDroppedLevel: erosion.newLevel,
+        vocabDue,
+        vocabDueMin,
+        planTotal: planSummary.total,
+        planCompleted: planSummary.completed,
+        planEstimatedMin: planSummary.estimatedMin,
+        planIsComplete: planSummary.isComplete,
+        planRemainingScenes,
+        planFirstScene,
+        weeklyActiveDays,
+        mistakeFocus: mistakeDna
+          ? {
+              label: mistakeDna.dominantLabelTr,
+              recentCount: mistakeDna.items[0]?.recentCount ?? 0,
+            }
+          : null,
+        diaryWrittenToday: diaryToday !== null,
+        isPremiumActive,
+        rewardedActive,
+        rewardedExpiresAt,
+      });
+      setShowTutorial(!tutorialSeen && !planFailed);
+    } catch {
+      // The first profile/level storage reads can reject before planResult
+      // exists. Keep the rest of Today usable and offer an explicit retry.
+      setPlanLoadFailed(true);
+    } finally {
+      loadInFlight.current = false;
+      setPlanLoading(false);
+    }
   }, []);
 
   // 2026-05-24 — Rewarded ad handler. CTA tap → showRewardedAd → reward
@@ -385,7 +400,7 @@ export default function Today() {
   // Empty state — plan yoksa ve done değilse (state hydrated ama plan boş).
   // Yeni kullanıcı / plan generator hata verdi / hot-reload sonrası gibi durumlar.
   const showEmptyState =
-    state.hydrated && !state.planFirstScene && !state.planIsComplete;
+    planLoadFailed || (state.hydrated && !state.planFirstScene && !state.planIsComplete);
 
   useEffect(() => {
     if (reduceMotion) {
@@ -410,14 +425,14 @@ export default function Today() {
       <ThemedStatusBar />
 
       {/* Top bar */}
-      <View style={styles.topBar}>
-        <View style={styles.topBarLeft}>
-          <Text style={styles.greeting} numberOfLines={1} adjustsFontSizeToFit>
+      <View style={[styles.topBar, stackActions && styles.topBarStacked]}>
+        <View style={[styles.topBarLeft, stackActions && styles.topBarLeftStacked]}>
+          <Text accessibilityRole="header" style={styles.greeting} numberOfLines={stackActions ? undefined : 1} adjustsFontSizeToFit={!stackActions}>
             {greetingFor(state.hour, t)}
             {state.displayName ? `, ${state.displayName}` : ""}
           </Text>
         </View>
-        <View style={styles.topBarRight}>
+        <View style={[styles.topBarRight, stackActions && styles.topBarRightStacked]}>
           <Pressable
             onPress={() => router.push("/leaderboard" as never)}
             style={({ pressed }) => [
@@ -453,7 +468,20 @@ export default function Today() {
         showsVerticalScrollIndicator={false}
       >
         {/* CORE LOOP v2 — tek ana karar: bugün İngilizce nerede lazım? */}
-        {state.planFirstScene && !state.planIsComplete ? (
+        {planLoading ? (
+          <View style={styles.emptyState} accessibilityLiveRegion="polite">
+            <ActivityIndicator color={tokens.brand.primary} />
+            <Text style={styles.emptyTitle}>{t("today.plan_loading")}</Text>
+            <Pressable
+              onPress={() => pushRoute(router, "/home")}
+              style={({ pressed }) => [styles.emptyFeedBtn, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel={t("today.open_feed")}
+            >
+              <Text style={styles.emptyFeedText}>{t("today.open_feed")}</Text>
+            </Pressable>
+          </View>
+        ) : !planLoadFailed && state.planFirstScene && !state.planIsComplete ? (
           <Animated.View entering={reduceMotion ? undefined : FadeInDown.duration(250)} style={styles.coreFrame}>
             {cover && <Image source={cover} style={styles.sceneCover} contentFit="cover" contentPosition={{ top: "13%", left: "50%" }} accessible={false} />}
             <View style={styles.coreContent}>
@@ -507,6 +535,7 @@ export default function Today() {
                   onPress={() => pushRoute(router, "/real-life")}
                   style={({ pressed }) => [
                     styles.coreQuickAction,
+                    stackActions && styles.coreQuickStacked,
                     pressed && styles.pressed,
                   ]}
                   accessibilityRole="button"
@@ -521,6 +550,7 @@ export default function Today() {
                   onPress={() => pushRoute(router, "/mistake-coach")}
                   style={({ pressed }) => [
                     styles.coreQuickAction,
+                    stackActions && styles.coreQuickStacked,
                     pressed && styles.pressed,
                   ]}
                   accessibilityRole="button"
@@ -536,7 +566,7 @@ export default function Today() {
               </View>
             </View>
           </Animated.View>
-        ) : state.planIsComplete ? (
+        ) : !planLoadFailed && state.planIsComplete ? (
           <Animated.View
             entering={FadeInDown.duration(420)}
             style={styles.planDone}
@@ -546,6 +576,14 @@ export default function Today() {
             <Text style={styles.planDoneSub}>
               {t("today.plan_done_subtitle")}
             </Text>
+            <Pressable
+              onPress={() => pushRoute(router, "/home")}
+              style={({ pressed }) => [styles.emptyFeedBtn, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel={t("today.open_feed")}
+            >
+              <Text style={styles.emptyFeedText}>{t("today.open_feed")}</Text>
+            </Pressable>
           </Animated.View>
         ) : showEmptyState ? (
           // 2026-05-24 — Empty state. Plan hazır değil, "yeni başladın" hissi.
@@ -554,7 +592,7 @@ export default function Today() {
             entering={FadeInDown.duration(420)}
             style={styles.emptyState}
           >
-            <Text style={styles.emptyTitle}>
+            <Text style={styles.emptyTitle} accessibilityRole="header">
               {planLoadFailed ? t("common.load_error_title") : t("today.empty_title")}
             </Text>
             <Text style={styles.emptySub}>
@@ -573,13 +611,13 @@ export default function Today() {
             <Pressable
               onPress={() => pushRoute(router, "/home")}
               style={({ pressed }) => [
-                styles.emptyCta,
+                planLoadFailed ? styles.emptyFeedBtn : styles.emptyCta,
                 pressed && styles.pressed,
               ]}
               accessibilityRole="button"
               accessibilityLabel={t("today.open_feed")}
             >
-              <Text style={styles.emptyCtaText}>{t("today.open_feed")}</Text>
+              <Text style={planLoadFailed ? styles.emptyFeedText : styles.emptyCtaText}>{t("today.open_feed")}</Text>
             </Pressable>
           </Animated.View>
         ) : null}
@@ -641,7 +679,7 @@ export default function Today() {
         >
           <Pressable
             onPress={() => pushRoute(router, "/review")}
-            style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.tile, stackActions && styles.tileExpanded, pressed && styles.pressed]}
             accessibilityRole="button"
             accessibilityLabel={
               state.vocabDue > 0
@@ -680,7 +718,7 @@ export default function Today() {
 
           <Pressable
             onPress={() => pushRoute(router, "/accent-lab")}
-            style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.tile, stackActions && styles.tileExpanded, pressed && styles.pressed]}
             accessibilityRole="button"
             accessibilityLabel={t("today.open_accent_lab")}
           >
@@ -710,7 +748,7 @@ export default function Today() {
 
           <Pressable
             onPress={() => pushRoute(router, "/progress-compare")}
-            style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.tile, stackActions && styles.tileExpanded, pressed && styles.pressed]}
             accessibilityRole="button"
             accessibilityLabel={t("today.open_progress_compare")}
           >
@@ -747,7 +785,7 @@ export default function Today() {
 
           <Pressable
             onPress={() => pushRoute(router, "/diary")}
-            style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.tile, stackActions && styles.tileExpanded, pressed && styles.pressed]}
             accessibilityRole="button"
             accessibilityLabel={
               state.diaryWrittenToday
@@ -956,13 +994,18 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     paddingBottom: 14,
   },
+  topBarStacked: { flexDirection: "column", alignItems: "stretch", gap: 8 },
   topBarLeft: { flex: 1, marginRight: 8 },
+  topBarLeftStacked: { flex: 0, marginRight: 0 },
   topBarRight: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
   },
+  topBarRightStacked: { alignSelf: "flex-end" },
   leaderboardBtn: {
+    minWidth: 44,
+    minHeight: 44,
     padding: 6,
     borderRadius: tokens.radius.full,
     backgroundColor: tokens.bg.surfaceContainer,
@@ -1077,6 +1120,7 @@ const styles = StyleSheet.create({
     borderColor: tokens.border.outlineVariant,
     gap: 3,
   },
+  coreQuickStacked: { flexBasis: "100%" },
   coreQuickTitle: {
     fontSize: 15,
     fontWeight: tokens.weight.extrabold,
@@ -1341,6 +1385,12 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     elevation: 8,
   },
+  tileExpanded: {
+    flexBasis: "100%",
+    aspectRatio: undefined,
+    minHeight: 124,
+    gap: 12,
+  },
   // Inner highlight — kart üst kenarında 1px parlak hat (bevel hissi).
   tileInnerHighlight: {
     position: "absolute",
@@ -1382,9 +1432,10 @@ const styles = StyleSheet.create({
   },
   tileBadge: {
     minWidth: 22,
-    height: 22,
+    minHeight: 22,
     borderRadius: 11,
     paddingHorizontal: 6,
+    paddingVertical: 3,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: tokens.brand.primary,
@@ -1605,6 +1656,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   emptyTitle: {
+    textAlign: "center",
     fontSize: 22,
     color: tokens.text.primary,
     fontFamily: tokens.font.display,
@@ -1619,6 +1671,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   emptyCta: {
+    minHeight: 48,
     paddingVertical: 14,
     paddingHorizontal: 28,
     borderRadius: tokens.radius.full,
@@ -1629,7 +1682,24 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 4,
   },
+  emptyFeedBtn: {
+    minHeight: 48,
+    paddingVertical: 12,
+    paddingHorizontal: 22,
+    borderRadius: tokens.radius.full,
+    borderWidth: 1,
+    borderColor: tokens.border.outline,
+    backgroundColor: tokens.bg.surfaceContainerHigh,
+    justifyContent: "center",
+  },
+  emptyFeedText: {
+    color: tokens.text.primary,
+    textAlign: "center",
+    fontSize: 15,
+    fontWeight: tokens.weight.bold,
+  },
   emptyCtaText: {
+    textAlign: "center",
     fontSize: 15,
     color: tokens.brand.onPrimary,
     fontFamily: tokens.font.sansExtra,

@@ -1,3 +1,4 @@
+import { act } from "react-test-renderer";
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, replace: jest.fn(), back: jest.fn() }),
@@ -14,7 +15,7 @@ jest.mock("../../lib/daily-words", () => ({
 
 import { DailyWordsCard } from "../../components/DailyWordsCard";
 import * as DW from "../../lib/daily-words";
-import { t } from "../../lib/i18n";
+import { hydrateLocale, setLocale, t } from "../../lib/i18n";
 import { render, flush, press, hasLabel, hasText } from "../../test-utils/rtr";
 
 const getTodayWords = DW.getTodayWords as jest.Mock;
@@ -29,12 +30,21 @@ const words = ["alpha", "beta", "gamma", "delta"].map((w) => ({
   lessonTitle: "L",
 }));
 
-beforeEach(() => jest.clearAllMocks());
+const mounted: Awaited<ReturnType<typeof render>>[] = [];
+async function renderCard() {
+  const screen = await render(<DailyWordsCard />);
+  mounted.push(screen);
+  return screen;
+}
+beforeEach(async () => { await hydrateLocale(); await setLocale("tr"); jest.clearAllMocks(); });
+afterEach(async () => {
+  await act(async () => { for (const screen of mounted.splice(0)) screen.unmount(); });
+});
 
 describe("DailyWordsCard", () => {
   it("renders the preview state and pushes /daily-words", async () => {
     getTodayWords.mockResolvedValue({ dayKey: "d", words, completed: false, correctCount: null });
-    const r = await render(<DailyWordsCard />);
+    const r = await renderCard();
     await flush();
     expect(hasLabel(r, t("dailyWords.card_label", { count: "4" }))).toBe(true);
     expect(hasText(r, t("dailyWords.card_title"))).toBe(true);
@@ -46,7 +56,7 @@ describe("DailyWordsCard", () => {
 
   it("renders the done state", async () => {
     getTodayWords.mockResolvedValue({ dayKey: "d", words, completed: true, correctCount: 3 });
-    const r = await render(<DailyWordsCard />);
+    const r = await renderCard();
     await flush();
     expect(hasLabel(r, t("dailyWords.card_done_label"))).toBe(true);
     expect(hasText(r, t("dailyWords.card_done_title"))).toBe(true);
@@ -54,16 +64,20 @@ describe("DailyWordsCard", () => {
     expect(syncDailyWordsNudge).toHaveBeenCalledWith(true);
   });
 
-  it("renders nothing while loading, when the pool is empty, and on load error", async () => {
+  it("keeps an honest recovery entry when the preview load fails", async () => {
     getTodayWords.mockResolvedValue({ dayKey: "d", words: [], completed: false, correctCount: null });
-    const empty = await render(<DailyWordsCard />);
+    const empty = await renderCard();
     await flush();
     expect(empty.toJSON()).toBeNull();
 
     getTodayWords.mockRejectedValue(new Error("boom"));
-    const failed = await render(<DailyWordsCard />);
+    const failed = await renderCard();
     await flush();
-    // error keeps default count (10) with an empty preview; must not crash
-    expect(() => failed.toJSON()).not.toThrow();
+    expect(hasLabel(failed, "Günün kelimelerini aç")).toBe(true);
+    expect(hasText(failed, "Önizleme yüklenemedi. Kelimeleri açıp tekrar dene.")).toBe(true);
+    expect(hasText(failed, t("dailyWords.card_eyebrow", { count: "10" }))).toBe(false);
+    expect(hasText(failed, " …")).toBe(false);
+    await press(failed, "Günün kelimelerini aç");
+    expect(mockPush).toHaveBeenCalledWith("/daily-words");
   });
 });

@@ -176,6 +176,8 @@ export default function PaywallScreen() {
   // 2026-05-25 (B-PAY-7) — Offering fetch fail durumunda kullanıcıya retry
   // sun, sessizce fallback fiyatla CTA'yı tıklatma.
   const [offeringFailed, setOfferingFailed] = useState(false);
+  const [offeringLoading, setOfferingLoading] = useState(true);
+  const offeringInFlightRef = useRef(false);
   // Both tiers stored — toggle switches the displayed card without re-fetch.
   const [livePrices, setLivePrices] = useState<LivePrices>({
     monthly: null,
@@ -201,26 +203,39 @@ export default function PaywallScreen() {
   const ctaScale = useSharedValue(1);
 
   const loadOffering = async () => {
+    if (offeringInFlightRef.current) return;
+    offeringInFlightRef.current = true;
+    setOfferingLoading(true);
     setOfferingFailed(false);
-    const isLive = await isLiveBilling();
-    setLive(isLive);
-    if (!isLive) {
-      // Dev'de fallback price'lar görünecek, prod'da kullanıcıya retry banner.
-      if (!__DEV__) setOfferingFailed(true);
-      return;
-    }
+    // Do not keep stale store prices or let the user buy while reloading.
+    setLivePrices({ monthly: null, yearly: null });
     try {
+      const isLive = await isLiveBilling();
+      setLive(isLive);
+      if (!isLive) {
+        // Development previews can show placeholders, never use them in production.
+        if (!__DEV__) setOfferingFailed(true);
+        return;
+      }
       const offering = await getOffering();
-      if (!offering?.monthly && !offering?.yearly) {
+      const monthly = offering?.monthly?.price ? offering.monthly : null;
+      const yearly = offering?.yearly?.price ? offering.yearly : null;
+      if (!monthly && !yearly) {
         setOfferingFailed(true);
         return;
       }
-      setLivePrices(offering);
-      if (!offering.yearly || !offering.monthly) {
-        setSelectedPackage(offering.yearly ? "yearly" : "monthly");
+      setLivePrices({ monthly, yearly });
+      // Keep a valid prior selection if both plans exist, otherwise select
+      // the only product actually available.
+      if (!yearly || !monthly) {
+        setSelectedPackage(yearly ? "yearly" : "monthly");
       }
     } catch {
+      setLive(null);
       setOfferingFailed(true);
+    } finally {
+      offeringInFlightRef.current = false;
+      setOfferingLoading(false);
     }
   };
 
@@ -316,19 +331,11 @@ export default function PaywallScreen() {
   }));
 
   const handlePurchase = async (selected: PackageId) => {
-    if (purchaseInFlightRef.current) return;
-    // 2026-05-25 (B-PAY-7) — Offering fetch fail durumda CTA tıklatma;
-    // kullanıcı yanlış/eksik fiyat üzerine alım deneyemesin.
+    if (purchaseInFlightRef.current || offeringInFlightRef.current) return;
+    // The retry action loads store data; it never initiates a purchase.
     if (offeringFailed || (!preview && !livePrices[selected]?.price)) {
       hapticImpact("light");
-      Alert.alert(
-        t("paywall.alert.price_title"),
-        t("paywall.alert.network_body"),
-        [
-          { text: t("common.try_again"), onPress: () => void loadOffering() },
-          { text: t("common.cancel"), style: "cancel" },
-        ],
-      );
+      await loadOffering();
       return;
     }
     hapticImpact("medium");
@@ -431,9 +438,15 @@ export default function PaywallScreen() {
   };
 
   // ─── Derived price + discount display ─────────────────────────────
-  const preview = __DEV__ && live === false;
-  const pendingPrice = offeringFailed || livePrices.monthly || livePrices.yearly
-    ? t("paywall.alert.price_title") : t("common.loading");
+  const preview = __DEV__ && live === false && !offeringLoading;
+  const pendingPrice = offeringLoading
+    ? t("common.loading")
+    : t("paywall.alert.price_title");
+  const monthlyUnavailable = !offeringLoading && !preview && !livePrices.monthly?.price;
+  const yearlyUnavailable = !offeringLoading && !preview && !livePrices.yearly?.price;
+  const monthlyDisabled = loading || offeringLoading || monthlyUnavailable;
+  const yearlyDisabled = loading || offeringLoading || yearlyUnavailable;
+  const ctaDisabled = loading || offeringLoading;
   const monthlyPriceStr = livePrices.monthly?.price || (preview ? PRO_MONTHLY_PRICE_DISPLAY : pendingPrice);
   const yearlyPriceStr = livePrices.yearly?.price || (preview ? PRO_YEARLY_PRICE_DISPLAY : pendingPrice);
   const yearlyPerMonthDisplay = livePrices.yearly?.perMonth
@@ -468,15 +481,15 @@ export default function PaywallScreen() {
     ? t("paywall.trial_label", { days: String(activeTrialDays) })
     : null;
 
-  const ctaLabel = !preview && !livePrices[selectedPackage]?.price
-    ? t("common.try_again")
-    : loading
-    ? "..."
-    : trialAvailable
-      ? t("paywall.trial_cta", { days: String(activeTrialDays) })
-      : isYearly
-        ? t("paywall.start_yearly")
-        : t("paywall.start_monthly");
+  const ctaLabel = ctaDisabled
+    ? t("common.loading")
+    : !preview && !livePrices[selectedPackage]?.price
+      ? t("common.try_again")
+      : trialAvailable
+        ? t("paywall.trial_cta", { days: String(activeTrialDays) })
+        : isYearly
+          ? t("paywall.start_yearly")
+          : t("paywall.start_monthly");
   const renewalPeriodLabel = isYearly
     ? t("paywall.period_yearly")
     : t("paywall.period_monthly");
@@ -574,6 +587,7 @@ export default function PaywallScreen() {
         <Animated.View style={[styles.toggleRow, stackPlans && styles.stackPlans, cardStyle]}>
           <Pressable
             onPress={() => {
+              if (monthlyDisabled) return;
               hapticImpact("light");
               setSelectedPackage("monthly");
               void trackEvent("paywall_plan_toggle", { plan: "monthly" }).catch(
@@ -583,10 +597,14 @@ export default function PaywallScreen() {
             style={[
               styles.toggleSegment,
               !isYearly && styles.toggleSegmentActive,
+              monthlyDisabled && styles.toggleSegmentDisabled,
             ]}
+            disabled={monthlyDisabled}
             accessibilityRole="button"
-            accessibilityState={{ selected: !isYearly }}
-            accessibilityLabel={t("paywall.monthly_plan")}
+            accessibilityState={{ selected: !isYearly, disabled: monthlyDisabled }}
+            accessibilityLabel={monthlyUnavailable
+              ? t("paywall.plan_unavailable", { plan: t("paywall.monthly_plan") })
+              : t("paywall.monthly_plan")}
           >
             <Text
               style={[
@@ -596,9 +614,13 @@ export default function PaywallScreen() {
             >
               {t("paywall.monthly")}
             </Text>
+            {monthlyUnavailable && !offeringFailed && (
+              <Text style={styles.unavailableText}>{t("paywall.unavailable_short")}</Text>
+            )}
           </Pressable>
           <Pressable
             onPress={() => {
+              if (yearlyDisabled) return;
               hapticImpact("light");
               setSelectedPackage("yearly");
               void trackEvent("paywall_plan_toggle", { plan: "yearly" }).catch(
@@ -608,11 +630,15 @@ export default function PaywallScreen() {
             style={[
               styles.toggleSegment,
               isYearly && styles.toggleSegmentActive,
+              yearlyDisabled && styles.toggleSegmentDisabled,
             ]}
+            disabled={yearlyDisabled}
             accessibilityRole="button"
-            accessibilityState={{ selected: isYearly }}
+            accessibilityState={{ selected: isYearly, disabled: yearlyDisabled }}
             accessibilityLabel={
-              showDiscountBadge
+              yearlyUnavailable
+                ? t("paywall.plan_unavailable", { plan: t("paywall.yearly_plan") })
+                : showDiscountBadge
                 ? t("paywall.yearly_plan_discount", { percent: String(discountPct) })
                 : t("paywall.yearly_plan")
             }
@@ -625,6 +651,9 @@ export default function PaywallScreen() {
             >
               {t("paywall.yearly")}
             </Text>
+            {yearlyUnavailable && !offeringFailed && (
+              <Text style={styles.unavailableText}>{t("paywall.unavailable_short")}</Text>
+            )}
             {showDiscountBadge && (
               <View style={styles.discountBadge}>
                 <Text style={styles.discountBadgeText}>−%{discountPct}</Text>
@@ -662,7 +691,12 @@ export default function PaywallScreen() {
           <View style={styles.priceRow}>
             <Text style={styles.planPrice}>{cardPrice}</Text>
           </View>
-          {cardPriceLocal && <Text style={styles.planPriceLocal}>{cardPriceLocal}</Text>}
+          {offeringFailed && (
+            <Text style={styles.offerError} accessibilityRole="alert" accessibilityLiveRegion="polite">
+              {t("paywall.alert.network_body")}
+            </Text>
+          )}
+          {!offeringLoading && !offeringFailed && cardPriceLocal && <Text style={styles.planPriceLocal}>{cardPriceLocal}</Text>}
 
           {trialAvailable && trialLabel && (
             <View style={styles.trialPill}>
@@ -670,8 +704,77 @@ export default function PaywallScreen() {
             </View>
           )}
 
-          <Text style={styles.planReassurance}>{cardReassurance}</Text>
+          {!offeringLoading && !offeringFailed && <Text style={styles.planReassurance}>{cardReassurance}</Text>}
         </Animated.View>
+
+        {/* CTA */}
+        <View style={styles.cta}>
+          <Animated.View style={ctaStyle}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.ctaButton,
+                pressed && styles.ctaButtonPressed,
+                ctaDisabled && styles.ctaButtonDisabled,
+              ]}
+              onPress={() => void handlePurchase(selectedPackage)}
+              disabled={ctaDisabled}
+              accessibilityRole="button"
+              accessibilityLabel={ctaLabel}
+              accessibilityState={{ disabled: ctaDisabled, busy: ctaDisabled }}
+            >
+              <Text style={styles.ctaLabel}>{ctaLabel}</Text>
+            </Pressable>
+          </Animated.View>
+
+          {ctaDisabled && (
+            <ActivityIndicator
+              style={{ marginTop: 12 }}
+              color={tokens.brand.primary}
+            />
+          )}
+
+          <Pressable
+            style={styles.restoreBtn}
+            onPress={handleRestore}
+            disabled={loading}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={t("paywall.restore")}
+          >
+            <Text style={styles.restoreText}>{t("paywall.restore")}</Text>
+          </Pressable>
+
+          {/* FOOTER — disclaimer + links, ordered by visual weight */}
+          <Text style={styles.disclaimer}>{t("paywall.disclaimer", {
+            period: renewalPeriodLabel,
+          })}</Text>
+
+          <View style={[styles.termsLinks, stackPlans && styles.termsLinksStacked]}>
+            <Pressable
+              onPress={() =>
+                Linking.openURL("https://berkdemirokk.github.io/lafla/terms.html")
+              }
+              hitSlop={8}
+              accessibilityRole="link"
+              accessibilityLabel={t("auth.terms")}
+            >
+              <Text style={styles.termsLink}>{t("auth.terms")}</Text>
+            </Pressable>
+            {!stackPlans && <Text style={styles.termsDot}> · </Text>}
+            <Pressable
+              onPress={() =>
+                Linking.openURL(
+                  "https://berkdemirokk.github.io/lafla/privacy.html",
+                )
+              }
+              hitSlop={8}
+              accessibilityRole="link"
+              accessibilityLabel={t("auth.privacy")}
+            >
+              <Text style={styles.termsLink}>{t("auth.privacy")}</Text>
+            </Pressable>
+          </View>
+        </View>
 
         {/* FEATURES */}
         <Animated.View style={[styles.featureList, featuresStyle]}>
@@ -703,17 +806,17 @@ export default function PaywallScreen() {
             senkron. "0 LLM bekleme" geliştirici-tarafı metriği → kullanıcı
             için "3 sn altı geri bildirim" daha anlamlı (LLM kavramı bilinmiyor). */}
         <Animated.View style={[styles.proofCard, proofStyle]}>
-          <View style={styles.proofRow}>
+          <View style={[styles.proofRow, stackPlans && styles.proofRowStacked]}>
             <View style={styles.proofStat}>
               <Text style={styles.proofNumber}>{MODE_COUNT_DISPLAY}</Text>
               <Text style={styles.proofLabel}>{t("paywall.modes_label")}</Text>
             </View>
-            <View style={styles.proofDivider} />
+            <View style={[styles.proofDivider, stackPlans && styles.proofDividerStacked]} />
             <View style={styles.proofStat}>
               <Text style={styles.proofNumber}>{SCENE_COUNT_DISPLAY}</Text>
               <Text style={styles.proofLabel}>{t("paywall.scenes_label")}</Text>
             </View>
-            <View style={styles.proofDivider} />
+            <View style={[styles.proofDivider, stackPlans && styles.proofDividerStacked]} />
             <View style={styles.proofStat}>
               <Text style={styles.proofNumberAccent}>{t("paywall.feedback_time")}</Text>
               <Text style={styles.proofLabel}>{t("paywall.feedback_label")}</Text>
@@ -724,73 +827,6 @@ export default function PaywallScreen() {
           </Text>
         </Animated.View>
 
-        {/* CTA */}
-        <View style={styles.cta}>
-          <Animated.View style={ctaStyle}>
-            <Pressable
-              style={({ pressed }) => [
-                styles.ctaButton,
-                pressed && styles.ctaButtonPressed,
-                loading && styles.ctaButtonDisabled,
-              ]}
-              onPress={() => void handlePurchase(selectedPackage)}
-              disabled={loading}
-              accessibilityRole="button"
-              accessibilityLabel={ctaLabel}
-            >
-              <Text style={styles.ctaLabel}>{ctaLabel}</Text>
-            </Pressable>
-          </Animated.View>
-
-          {loading && (
-            <ActivityIndicator
-              style={{ marginTop: 12 }}
-              color={tokens.brand.primary}
-            />
-          )}
-
-          <Pressable
-            style={styles.restoreBtn}
-            onPress={handleRestore}
-            disabled={loading}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel={t("paywall.restore")}
-          >
-            <Text style={styles.restoreText}>{t("paywall.restore")}</Text>
-          </Pressable>
-
-          {/* FOOTER — disclaimer + links, ordered by visual weight */}
-          <Text style={styles.disclaimer}>{t("paywall.disclaimer", {
-            period: renewalPeriodLabel,
-          })}</Text>
-
-          <View style={styles.termsLinks}>
-            <Pressable
-              onPress={() =>
-                Linking.openURL("https://berkdemirokk.github.io/lafla/terms.html")
-              }
-              hitSlop={8}
-              accessibilityRole="link"
-              accessibilityLabel={t("auth.terms")}
-            >
-              <Text style={styles.termsLink}>{t("auth.terms")}</Text>
-            </Pressable>
-            <Text style={styles.termsDot}> · </Text>
-            <Pressable
-              onPress={() =>
-                Linking.openURL(
-                  "https://berkdemirokk.github.io/lafla/privacy.html",
-                )
-              }
-              hitSlop={8}
-              accessibilityRole="link"
-              accessibilityLabel={t("auth.privacy")}
-            >
-              <Text style={styles.termsLink}>{t("auth.privacy")}</Text>
-            </Pressable>
-          </View>
-        </View>
       </ScrollView>
 
       {/* Custom celebration modal — Alert.alert yerine. */}
@@ -875,6 +911,12 @@ const styles = StyleSheet.create({
     borderRadius: tokens.radius.full,
     flexDirection: "row",
     gap: 8,
+  },
+  toggleSegmentDisabled: { opacity: 0.65 },
+  unavailableText: {
+    fontSize: 12,
+    color: tokens.text.secondary,
+    textAlign: "center",
   },
   toggleSegmentActive: {
     backgroundColor: tokens.brand.primary,
@@ -992,6 +1034,12 @@ const styles = StyleSheet.create({
     fontWeight: tokens.weight.black,
     letterSpacing: -0.8,
   },
+  offerError: {
+    marginTop: 12,
+    color: tokens.text.primary,
+    fontSize: 14,
+    lineHeight: 20,
+  },
   planPriceLocal: {
     color: tokens.text.secondary,
     fontSize: 14,
@@ -1095,6 +1143,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 10,
   },
+  proofRowStacked: { flexDirection: "column", alignItems: "stretch", gap: 10 },
   proofStat: {
     flex: 1,
     alignItems: "center",
@@ -1126,6 +1175,7 @@ const styles = StyleSheet.create({
     height: 28,
     backgroundColor: tokens.border.outlineVariant,
   },
+  proofDividerStacked: { width: "100%", height: 1 },
   proofCaption: {
     color: tokens.text.secondary,
     fontSize: 12,
@@ -1136,9 +1186,11 @@ const styles = StyleSheet.create({
 
   // ---------- CTA ----------
   cta: {
-    paddingTop: tokens.spacing.md,
+    paddingTop: 0,
+    paddingBottom: tokens.spacing.md,
   },
   ctaButton: {
+    minHeight: 52,
     backgroundColor: tokens.brand.primary,
     paddingVertical: 18,
     paddingHorizontal: 32,
@@ -1159,6 +1211,7 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   ctaLabel: {
+    textAlign: "center",
     color: tokens.brand.onPrimary,
     fontSize: 17,
     fontWeight: tokens.weight.extrabold,
@@ -1191,6 +1244,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginTop: 10,
   },
+  termsLinksStacked: { flexDirection: "column", gap: 8 },
   termsLink: {
     color: tokens.text.secondary,
     fontSize: 12,

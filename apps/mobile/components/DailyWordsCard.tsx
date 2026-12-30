@@ -15,7 +15,7 @@ import {
 } from "../lib/daily-words";
 
 interface CardState {
-  ready: boolean;
+  status: "loading" | "ready" | "error";
   completed: boolean;
   preview: string[];
   count: number;
@@ -25,7 +25,7 @@ export function DailyWordsCard() {
   const router = useRouter();
   const { t } = useTranslation();
   const [state, setState] = useState<CardState>({
-    ready: false,
+    status: "loading",
     completed: false,
     preview: [],
     count: DAILY_WORD_COUNT,
@@ -39,14 +39,18 @@ export function DailyWordsCard() {
           const today = await getTodayWords();
           if (cancelled) return;
           setState({
-            ready: true,
+            status: "ready",
             completed: today.completed,
             preview: today.words.slice(0, 3).map((w) => w.word),
             count: today.words.length,
           });
           void syncDailyWordsNudge(today.completed).catch(() => {});
         } catch {
-          if (!cancelled) setState((s) => ({ ...s, ready: true }));
+          if (!cancelled) {
+            // A failed initial or next-day preview is not a completed lesson
+            // or evidence that ten words loaded. Keep a truthful recovery link.
+            setState({ status: "error", completed: false, preview: [], count: 0 });
+          }
         }
       })();
       return () => {
@@ -55,7 +59,8 @@ export function DailyWordsCard() {
     }, []),
   );
 
-  if (!state.ready || state.count === 0) return null;
+  if (state.status === "loading" || (state.status === "ready" && state.count === 0)) return null;
+  const previewFailed = state.status === "error";
 
   return (
     <Pressable
@@ -68,7 +73,9 @@ export function DailyWordsCard() {
       accessibilityRole="button"
       testID="daily-words-card"
       accessibilityLabel={
-        state.completed
+        previewFailed
+          ? t("dailyWords.card_error_label")
+          : state.completed
           ? t("dailyWords.card_done_label")
           : t("dailyWords.card_label", { count: String(state.count) })
       }
@@ -82,13 +89,15 @@ export function DailyWordsCard() {
       </View>
       <View style={styles.text}>
         <Text style={styles.eyebrow}>
-          {t("dailyWords.card_eyebrow", { count: String(state.count) })}
+          {previewFailed ? t("dailyWords.card_error_eyebrow") : t("dailyWords.card_eyebrow", { count: String(state.count) })}
         </Text>
         <Text style={styles.title}>
-          {state.completed ? t("dailyWords.card_done_title") : t("dailyWords.card_title")}
+          {previewFailed ? t("dailyWords.card_error_label") : state.completed ? t("dailyWords.card_done_title") : t("dailyWords.card_title")}
         </Text>
-        <Text style={styles.sub} numberOfLines={1}>
-          {state.completed
+        <Text style={styles.sub}>
+          {previewFailed
+            ? t("dailyWords.card_error_sub")
+            : state.completed
             ? t("dailyWords.card_done_sub")
             : `${state.preview.join(" · ")} …`}
         </Text>
