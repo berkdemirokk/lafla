@@ -1005,6 +1005,7 @@
   "leaderboard.title": "Leaderboard",
   "leaderboard.unavailable": "The leaderboard is not available in this version yet.",
   "leaderboard.load_error": "The leaderboard could not load right now. Try again shortly.",
+  "leaderboard.refresh_error": "The leaderboard could not refresh. Showing previous results.",
   "leaderboard.anonymous": "Anonymous Learner",
   "leaderboard.streak": "🔥 {count}-day streak",
   "leaderboard.loading": "Loading leaderboard…",

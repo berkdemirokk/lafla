@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -31,8 +31,12 @@ export default function LeaderboardScreen() {
   const [data, setData] = useState<LeaderboardItem[]>([]);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const requestInFlight = useRef(false);
 
   const fetchLeaderboard = useCallback(async (isRefresh = false) => {
+    // A pull-to-refresh and either retry button can fire in the same render.
+    if (requestInFlight.current) return;
+    requestInFlight.current = true;
     if (isRefresh) {
       setRefreshing(true);
     } else {
@@ -40,7 +44,6 @@ export default function LeaderboardScreen() {
     }
 
     try {
-      setErrorMessage(null);
       if (!isSupabaseConfigured) {
         setData([]);
         setErrorMessage(t("leaderboard.unavailable"));
@@ -52,15 +55,14 @@ export default function LeaderboardScreen() {
         supabase.rpc("get_leaderboard", { row_limit: 50 }),
       ]);
       const user = userResult.data.user;
-      if (user) {
-        setCurrentUserId(user.id);
-      }
+      setCurrentUserId(user?.id ?? null);
 
       const { data: profiles, error } = leaderboardResult;
 
       if (error) throw error;
       
       setData(profiles || []);
+      setErrorMessage(null);
     } catch (e) {
       if (__DEV__) {
         // eslint-disable-next-line no-console
@@ -68,6 +70,7 @@ export default function LeaderboardScreen() {
       }
       setErrorMessage(t("leaderboard.load_error"));
     } finally {
+      requestInFlight.current = false;
       setLoading(false);
       setRefreshing(false);
     }
@@ -164,6 +167,32 @@ export default function LeaderboardScreen() {
               colors={[tokens.brand.primary]}
             />
           }
+          ListHeaderComponent={
+            errorMessage && data.length > 0 ? (
+              <View style={styles.staleNotice}>
+                <Text
+                  style={styles.staleText}
+                  accessibilityRole="alert"
+                  accessibilityLiveRegion="polite"
+                >
+                  {t("leaderboard.refresh_error")}
+                </Text>
+                <Pressable
+                  onPress={() => fetchLeaderboard(true)}
+                  disabled={refreshing}
+                  style={({ pressed }) => [
+                    styles.retryBtn,
+                    (pressed || refreshing) && styles.retryBtnPressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("leaderboard.retry_label")}
+                  accessibilityState={{ disabled: refreshing }}
+                >
+                  <Text style={styles.retryText}>{t("leaderboard.retry")}</Text>
+                </Pressable>
+              </View>
+            ) : null
+          }
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Text style={styles.emptyTitle}>
@@ -174,12 +203,14 @@ export default function LeaderboardScreen() {
               </Text>
               <Pressable
                 onPress={() => fetchLeaderboard(true)}
+                disabled={refreshing}
                 style={({ pressed }) => [
                   styles.retryBtn,
-                  pressed && styles.retryBtnPressed,
+                  (pressed || refreshing) && styles.retryBtnPressed,
                 ]}
                 accessibilityRole="button"
                 accessibilityLabel={t("leaderboard.retry_label")}
+                accessibilityState={{ disabled: refreshing }}
               >
                 <Text style={styles.retryText}>{t("leaderboard.retry")}</Text>
               </Pressable>
@@ -319,6 +350,20 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: tokens.text.tertiary,
     fontWeight: tokens.weight.bold,
+  },
+  staleNotice: {
+    backgroundColor: tokens.bg.surfaceContainer,
+    borderColor: tokens.border.outline,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 12,
+    marginBottom: 10,
+    alignItems: "flex-start",
+  },
+  staleText: {
+    color: tokens.text.primary,
+    fontSize: 14,
+    lineHeight: 19,
   },
   emptyContainer: {
     paddingVertical: 40,

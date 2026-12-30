@@ -1005,6 +1005,7 @@
   "leaderboard.title": "Liderlik Tablosu",
   "leaderboard.unavailable": "Liderlik tablosu bu sürümde henüz aktif değil.",
   "leaderboard.load_error": "Sıralama şu an yüklenemedi. Biraz sonra tekrar dene.",
+  "leaderboard.refresh_error": "Sıralama güncellenemedi. Önceki sonuçlar gösteriliyor.",
   "leaderboard.anonymous": "Anonim Öğrenci",
   "leaderboard.streak": "🔥 {count} günlük seri",
   "leaderboard.loading": "Sıralama yükleniyor…",
