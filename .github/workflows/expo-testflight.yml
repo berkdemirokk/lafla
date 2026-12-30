@@ -17,7 +17,8 @@ jobs:
     timeout-minutes: 105
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-      SOURCE_SHA: 3788c6072f7d996634182d5a8d5551cc7119a747
+      SOURCE_SHA: 3a5d7137b629b7666cfe7a43d28b1f9188a2ad85
+      TESTED_SHA: 3788c6072f7d996634182d5a8d5551cc7119a747
     steps:
       - name: Confirm the successful native and database gates on this source
         env:
@@ -25,14 +26,20 @@ jobs:
         run: |
           set -euo pipefail
           for job in 163409408802 163409409246; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job" | jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .run_id == 52792587039 and .conclusion == "success"'
+            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job" | jq -e --arg sha "$TESTED_SHA" '.head_sha == $sha and .run_id == 52792587039 and .conclusion == "success"'
           done
       - name: Checkout tested source only
         uses: actions/checkout@v6
         with:
+          fetch-depth: 2
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+      - name: Confirm that only the version assertion and metadata tool changed
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse HEAD^)" = "$TESTED_SHA"
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' apps/mobile/lib/__tests__/release-metadata.test.ts apps/mobile/scripts/asc-sync.ts | sort)"
 
       - name: Verify release secrets
         shell: bash
