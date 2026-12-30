@@ -296,55 +296,62 @@ export default function PlacementScreen() {
   //     → restore "listening" phase'i ile geliyordu → tekrar listening test
   //     yaptırıyordu (30s emotional whiplash).
   const restoredRef = useRef(false);
+  const leavingRef = useRef(false);
+  const [restoreState, setRestoreState] = useState<"loading" | "ready" | "error">("loading");
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
+  const confirmingRef = useRef(false);
+  const advancingRef = useRef(false);
 
   useEffect(() => {
+    let cancelled = false;
+    restoredRef.current = false;
     (async () => {
+      let raw: string | null;
       try {
-        const raw = await AsyncStorage.getItem(K_PLACEMENT_STATE);
-        if (!raw) {
-          void trackEvent("placement_started").catch(() => {});
-          restoredRef.current = true;
-          return;
-        }
-        const saved = JSON.parse(raw) as PersistedPlacement;
-        // Sanity check — eski yapı varsa görmezden gel.
+        raw = await AsyncStorage.getItem(K_PLACEMENT_STATE);
+      } catch {
+        // Do not accept answers or overwrite the old snapshot while a read fails.
+        if (!cancelled) setRestoreState("error");
+        return;
+      }
+      if (cancelled) return;
+      try {
+        const saved = raw ? JSON.parse(raw) as PersistedPlacement : null;
         if (!saved || typeof saved.phase !== "string") {
           void trackEvent("placement_started").catch(() => {});
-          restoredRef.current = true;
-          return;
+        } else {
+          setPhase(saved.phase);
+          setHistory(saved.history ?? []);
+          setCurrentLevel(saved.currentLevel ?? "B1");
+          setUsedIds(new Set(saved.usedIds ?? []));
+          setQuestionNonce((n) => n + 1);
+          setMcqDerivedLevel(saved.mcqDerivedLevel);
+          setSpeakingScores(normalizeOralScores(saved.speakingScores, saved.speakingScore));
+          setListeningScores(normalizeOralScores(saved.listeningScores, saved.listeningScore));
+          setFinalLevel(saved.finalLevel);
+          void trackEvent("placement_resumed", { phase: saved.phase }).catch(() => {});
         }
-        setPhase(saved.phase);
-        setHistory(saved.history ?? []);
-        setCurrentLevel(saved.currentLevel ?? "B1");
-        setUsedIds(new Set(saved.usedIds ?? []));
-        setQuestionNonce((n) => n + 1);
-        setMcqDerivedLevel(saved.mcqDerivedLevel);
-        setSpeakingScores(
-          normalizeOralScores(saved.speakingScores, saved.speakingScore),
-        );
-        setListeningScores(
-          normalizeOralScores(saved.listeningScores, saved.listeningScore),
-        );
-        setFinalLevel(saved.finalLevel);
-        void trackEvent("placement_resumed", { phase: saved.phase }).catch(
-          () => {},
-        );
       } catch {
+        // Invalid legacy data follows the existing new-start fallback.
         void trackEvent("placement_started").catch(() => {});
-      } finally {
-        // restoredRef'i HER yolda işaretle — restore başarısız olsa bile
-        // persist'in çalışmasına izin ver (yeni baştan başlama akışı).
-        restoredRef.current = true;
       }
+      restoredRef.current = true;
+      setRestoreState("ready");
     })();
-  }, []);
+    return () => { cancelled = true; };
+  }, [restoreAttempt]);
+
+  useEffect(() => {
+    confirmingRef.current = false;
+    advancingRef.current = false;
+  }, [phase, questionNonce]);
 
   // Her state transition'ında AsyncStorage'a yaz. Restore tamamlanana
   // kadar BEKLER (restoredRef gate).
   useEffect(() => {
     // Restore henüz olmadıysa yazma — default state'i restore'un üzerine
     // yazma race'ini önler.
-    if (!restoredRef.current) return;
+    if (!restoredRef.current || leavingRef.current) return;
     const persisted: PersistedPlacement = {
       phase,
       history,
@@ -362,6 +369,7 @@ export default function PlacementScreen() {
       JSON.stringify(persisted),
     ).catch(() => {});
   }, [
+    restoreState,
     phase,
     history,
     currentLevel,
@@ -377,62 +385,66 @@ export default function PlacementScreen() {
   // ─── interaction ────────────────────────────────────────────
 
   const handleSelect = (idx: number) => {
-    if (revealed) return;
+    if (revealed || confirmingRef.current) return;
     hapticSelection();
     setSelectedIdx(idx);
   };
 
   const handleConfirm = () => {
-    if (selectedIdx === null || !current) return;
+    if (selectedIdx === null || !current || confirmingRef.current) return;
+    confirmingRef.current = true;
     const isCorrect = selectedIdx === current.correct_index;
     hapticImpact(isCorrect ? "light" : "medium");
     setRevealed(true);
+  };
 
-    setTimeout(() => {
-      const newHistory = [
-        ...history,
-        { level: current.level, correct: isCorrect, question_id: current.id },
-      ];
-      setUsedIds((prev) => {
-        const next = new Set(prev);
-        next.add(current.id);
-        return next;
-      });
-      setHistory(newHistory);
+  const handleNext = () => {
+    if (!revealed || selectedIdx === null || !current || advancingRef.current) return;
+    advancingRef.current = true;
+    const isCorrect = selectedIdx === current.correct_index;
+    const newHistory = [
+      ...history,
+      { level: current.level, correct: isCorrect, question_id: current.id },
+    ];
+    setUsedIds((prev) => {
+      const next = new Set(prev);
+      next.add(current.id);
+      return next;
+    });
+    setHistory(newHistory);
 
-      // MCQ tamamlandı — speaking + listening phase'lerine geç.
-      // Final level şu an YAPILMIYOR; speaking + listening sonucu birleşince
-      // applyMcqLevelAdjustment ile karara bağlanacak.
-      if (newHistory.length >= PLACEMENT_QUESTION_COUNT) {
-        const mcqLevel = computeFinalLevel(newHistory);
-        setMcqDerivedLevel(mcqLevel);
-        setPhase("speaking");
-        setRevealed(false);
-        setSelectedIdx(null);
-        setAdaptiveHint(null);
-        void trackEvent("placement_mcq_completed", {
-          mcq_level: mcqLevel,
-          history: newHistory,
-        }).catch(() => {});
-        return;
-      }
-
-      // Adaptive geçiş + mikro açıklama.
-      // Tek soru seviyeyi zıplatmasın: yalnızca arka arkaya iki doğru/yanlış
-      // aynı yönde sinyal verirse band değiştir.
-      const nextLevel = nextAdaptiveLevel(current.level, newHistory);
-      setAdaptiveHint(
-        nextLevel !== current.level
-          ? isCorrect
-            ? t("placement.adaptive_harder")
-            : t("placement.adaptive_easier")
-          : null,
-      );
-      setCurrentLevel(nextLevel);
-      setQuestionNonce((n) => n + 1);
+    // MCQ tamamlandı — speaking + listening phase'lerine geç.
+    // Final level şu an YAPILMIYOR; speaking + listening sonucu birleşince
+    // applyMcqLevelAdjustment ile karara bağlanacak.
+    if (newHistory.length >= PLACEMENT_QUESTION_COUNT) {
+      const mcqLevel = computeFinalLevel(newHistory);
+      setMcqDerivedLevel(mcqLevel);
+      setPhase("speaking");
       setRevealed(false);
       setSelectedIdx(null);
-    }, 1500); // 1.5s explanation süresi
+      setAdaptiveHint(null);
+      void trackEvent("placement_mcq_completed", {
+        mcq_level: mcqLevel,
+        history: newHistory,
+      }).catch(() => {});
+      return;
+    }
+
+    // Adaptive geçiş + mikro açıklama.
+    // Tek soru seviyeyi zıplatmasın: yalnızca arka arkaya iki doğru/yanlış
+    // aynı yönde sinyal verirse band değiştir.
+    const nextLevel = nextAdaptiveLevel(current.level, newHistory);
+    setAdaptiveHint(
+      nextLevel !== current.level
+        ? isCorrect
+          ? t("placement.adaptive_harder")
+          : t("placement.adaptive_easier")
+        : null,
+    );
+    setCurrentLevel(nextLevel);
+    setQuestionNonce((n) => n + 1);
+    setRevealed(false);
+    setSelectedIdx(null);
   };
 
   // ─── speaking + listening handlers ──────────────────────────
@@ -611,6 +623,36 @@ export default function PlacementScreen() {
     void trackEvent("placement_recovered").catch(() => {});
   };
 
+  const confirmExit = () => {
+    hapticSelection();
+    Alert.alert(t("placement.exit_title"), t("placement.exit_body"), [
+      { text: t("placement.continue_test"), style: "cancel" },
+      { text: t("placement.exit"), style: "destructive", onPress: async () => {
+        leavingRef.current = true;
+        await AsyncStorage.removeItem(K_PLACEMENT_STATE).catch(() => {});
+        router.replace("/onboarding" as never);
+      } },
+    ]);
+  };
+  const exitButton = (
+    <Pressable onPress={confirmExit} hitSlop={8} style={styles.headerCancel}
+      accessibilityRole="button" accessibilityLabel={t("placement.exit_title")}>
+      <BackLabel style={styles.headerCancelText}>{t("placement.exit")}</BackLabel>
+    </Pressable>
+  );
+
+  if (restoreState !== "ready") {
+    return (
+      <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
+        <ThemedStatusBar />
+        <AsyncScreenState status={restoreState} onRetry={() => {
+          setRestoreState("loading");
+          setRestoreAttempt((attempt) => attempt + 1);
+        }} />
+      </SafeAreaView>
+    );
+  }
+
   // ─── speaking phase ─────────────────────────────────────────
   if (phase === "speaking" && mcqDerivedLevel) {
     const promptIndex = Math.min(
@@ -623,6 +665,7 @@ export default function PlacementScreen() {
       <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <ThemedStatusBar />
         <View style={styles.header}>
+          {exitButton}
           <Text style={styles.headerTitle}>{t("placement.speaking_title")}</Text>
           <Text style={styles.headerSub}>
             {t("placement.speaking_body", {
@@ -663,6 +706,7 @@ export default function PlacementScreen() {
       <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <ThemedStatusBar />
         <View style={styles.header}>
+          {exitButton}
           <Text style={styles.headerTitle}>{t("placement.listening_title")}</Text>
           <Text style={styles.headerSub}>
             {t("placement.listening_body", {
@@ -673,6 +717,7 @@ export default function PlacementScreen() {
         </View>
         <ScrollView contentContainerStyle={styles.body}>
           <ListenAndTranscribe
+            key={`listening-${promptIndex}-${target.sentence}`}
             sentence={target.sentence}
             trHint={locale === "tr" ? target.tr : undefined}
             onComplete={handleListeningComplete}
@@ -744,38 +789,14 @@ export default function PlacementScreen() {
               ortasında geri çıkış yolu yoktu, kullanıcı 8 dakikalık teste
               giriyor "self-report yapacaktım" diyemiyordu. Şimdi: cancel
               persist state'i sil + /onboarding'e dön. */}
-          <Pressable
-            onPress={() => {
-              hapticSelection();
-              Alert.alert(
-                t("placement.exit_title"),
-                t("placement.exit_body"),
-                [
-                  { text: t("placement.continue_test"), style: "cancel" },
-                  {
-                    text: t("placement.exit"),
-                    style: "destructive",
-                    onPress: async () => {
-                      await AsyncStorage.removeItem(K_PLACEMENT_STATE).catch(
-                        () => {},
-                      );
-                      router.replace("/onboarding" as never);
-                    },
-                  },
-                ],
-              );
-            }}
-            hitSlop={12}
-            style={styles.headerCancel}
-            accessibilityRole="button"
-            accessibilityLabel={t("placement.exit_title")}
-          >
-            <BackLabel style={styles.headerCancelText}>{t("placement.exit")}</BackLabel>
-          </Pressable>
-          <Text style={styles.headerTitle}>{t("placement.title")}</Text>
+          {exitButton}
+          <Text style={[styles.headerTitle, styles.headerCentered]}>{t("placement.title")}</Text>
           <View style={styles.headerCancel} />
         </View>
-        <View style={styles.dotsRow}>
+        <Text style={styles.headerSub} accessibilityLiveRegion="polite">
+          {t("placement.question_progress", { current: String(progress + 1), total: String(total) })}
+        </Text>
+        <View style={styles.dotsRow} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           {Array.from({ length: total }).map((_, i) => (
             <View
               key={i}
@@ -840,9 +861,12 @@ export default function PlacementScreen() {
         </View>
 
         {/* Explanation — sadece revealed sonrası */}
-        {revealed && locale === "tr" && (
-          <View style={styles.explainBox}>
-            <Text style={styles.explainText}>{current.explanation_tr}</Text>
+        {revealed && (
+          <View style={styles.explainBox} accessibilityLiveRegion="polite">
+            <Text style={styles.explainText}>
+              {selectedIdx === current.correct_index ? t("exercise.correct") : t("exercise.correct_answer", { answer: current.options[current.correct_index] })}
+            </Text>
+            {locale === "tr" && <Text style={styles.explainText}>{current.explanation_tr}</Text>}
           </View>
         )}
       </ScrollView>
@@ -850,8 +874,8 @@ export default function PlacementScreen() {
       <View style={styles.footer}>
         <Button
           label={revealed ? t("placement.next") : t("placement.answer")}
-          onPress={revealed ? () => {} : handleConfirm}
-          disabled={selectedIdx === null || revealed}
+          onPress={revealed ? handleNext : handleConfirm}
+          disabled={selectedIdx === null}
           stacked
         />
       </View>
@@ -918,7 +942,7 @@ const styles = StyleSheet.create({
   },
   headerCancel: {
     width: 64,
-    minHeight: 32,
+    minHeight: 44,
     justifyContent: "center",
   },
   headerCancelText: {
@@ -933,6 +957,7 @@ const styles = StyleSheet.create({
     fontFamily: tokens.font.display,
     letterSpacing: -0.3,
   },
+  headerCentered: { flex: 1, textAlign: "center" },
   // Subtitle used during speaking + listening phases (no progress dots
   // there — single oral check, no "X of Y" framing).
   headerSub: {

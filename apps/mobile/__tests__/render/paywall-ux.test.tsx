@@ -100,3 +100,15 @@ it("recovers when billing initialization fails before the offer request", async 
   expect(hasLabel(screen, t("paywall.start_yearly"))).toBe(true);
   expect(mockPurchase).not.toHaveBeenCalled();
 });
+
+it("shows the selected eligible trial with the post-trial price and ordinary wording for the other plan", async () => {
+  mockOffering.mockResolvedValue({ monthly, yearly: { ...yearly, trialDays: 7 } });
+  const screen = mounted = await render(<Paywall />);
+  await flush();
+  expect(hasLabel(screen, t("paywall.trial_cta", { days: "7" }))).toBe(true);
+  expect(texts(screen)).toContain("After 7 free days, $89.99 is charged and the subscription renews annually unless canceled at least 24 hours before the trial or renewal ends. Manage or cancel in iOS Settings → Apple ID → Subscriptions.");
+  await press(screen, t("paywall.monthly_plan"));
+  expect(hasLabel(screen, t("paywall.start_monthly"))).toBe(true);
+  expect(hasLabel(screen, t("paywall.trial_cta", { days: "7" }))).toBe(false);
+  expect(mockPurchase).not.toHaveBeenCalled();
+});

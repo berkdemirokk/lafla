@@ -745,9 +745,9 @@ export default function PaywallScreen() {
           </Pressable>
 
           {/* FOOTER — disclaimer + links, ordered by visual weight */}
-          <Text style={styles.disclaimer}>{t("paywall.disclaimer", {
-            period: renewalPeriodLabel,
-          })}</Text>
+          <Text style={styles.disclaimer}>{trialAvailable
+            ? t("paywall.trial_disclaimer", { days: String(activeTrialDays), price: cardPrice, period: renewalPeriodLabel })
+            : t("paywall.disclaimer", { period: renewalPeriodLabel })}</Text>
 
           <View style={[styles.termsLinks, stackPlans && styles.termsLinksStacked]}>
             <Pressable

@@ -548,13 +548,30 @@ export async function getOffering(): Promise<{
     if (!current) return null;
     const monthly = current.monthly?.product;
     const yearly = current.annual?.product;
+    // Store metadata alone says a trial exists, not whether this customer
+    // can use it. Unknown/unavailable eligibility must show normal pricing.
+    const trialProducts = [monthly, yearly].filter(product =>
+      extractTrialDays(product) !== undefined && typeof product?.identifier === "string" && product.identifier.length > 0,
+    );
+    let eligibility: Record<string, { status: number }> = {};
+    const eligibleStatus = _purchases.INTRO_ELIGIBILITY_STATUS?.INTRO_ELIGIBILITY_STATUS_ELIGIBLE;
+    if (trialProducts.length > 0 && typeof eligibleStatus === "number" && typeof _purchases.checkTrialOrIntroductoryPriceEligibility === "function") {
+      try {
+        eligibility = await _purchases.checkTrialOrIntroductoryPriceEligibility(trialProducts.map(product => product.identifier)) ?? {};
+      } catch {
+        // Keep normal store prices available even when eligibility fails.
+      }
+    }
+    const eligibleTrialDays = (product: any): number | undefined =>
+      typeof eligibleStatus === "number" && eligibility[product?.identifier]?.status === eligibleStatus
+        ? extractTrialDays(product) : undefined;
     return {
       monthly: monthly
         ? {
             price: monthly.priceString,
             amount: monthly.price,
             currency: monthly.currencyCode,
-            trialDays: extractTrialDays(monthly),
+            trialDays: eligibleTrialDays(monthly),
           }
         : null,
       yearly: yearly
@@ -563,7 +580,7 @@ export async function getOffering(): Promise<{
             amount: yearly.price,
             currency: yearly.currencyCode,
             perMonth: yearly.pricePerMonthString,
-            trialDays: extractTrialDays(yearly),
+            trialDays: eligibleTrialDays(yearly),
           }
         : null,
     };
@@ -576,20 +593,20 @@ export async function getOffering(): Promise<{
  * RevenueCat product objesinden ücretsiz deneme gün sayısını çıkar.
  * Yapı: `product.introPrice` veya `product.introductoryPrice` (SDK version)
  * içinde `periodUnit` ("DAY" | "WEEK" | "MONTH" | "YEAR") + `periodNumberOfUnits`.
- * Sadece bedava trial (price === 0 veya pricePerWeek === 0) sayılır.
+ * Only explicitly free day/week periods are advertised as exact day counts.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function extractTrialDays(product: any): number | undefined {
   const intro = product?.introPrice ?? product?.introductoryPrice;
   if (!intro) return undefined;
-  // Free trial check — fiyat 0 veya yok.
+  // A missing price is not evidence of a free trial.
   const price = intro.price ?? intro.priceAmountMicros;
-  if (price !== 0 && price !== "0" && price != null) return undefined;
+  if (price !== 0 && price !== "0") return undefined;
   const unit = String(intro.periodUnit ?? intro.unit ?? "").toUpperCase();
   const n = Number(intro.periodNumberOfUnits ?? intro.numberOfUnits ?? 0);
-  if (!Number.isFinite(n) || n <= 0) return undefined;
+  if (!Number.isInteger(n) || n <= 0) return undefined;
   const perUnitDays =
-    unit === "DAY" ? 1 : unit === "WEEK" ? 7 : unit === "MONTH" ? 30 : unit === "YEAR" ? 365 : 0;
+    unit === "DAY" ? 1 : unit === "WEEK" ? 7 : 0; // Calendar months/years cannot be advertised as exact days.
   if (perUnitDays === 0) return undefined;
   return n * perUnitDays;
 }
